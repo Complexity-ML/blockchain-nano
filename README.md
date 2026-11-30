@@ -64,7 +64,12 @@ la tête, les états historiques, les transactions et les reçus.
 
 L'état est actuellement conservé sous forme de snapshot JSON complet par bloc ;
 le stockage incrémental des comptes reste à développer. Les anciens fichiers
-SQLite ne sont pas convertis automatiquement. RocksDB verrouille son dossier
+SQLite ne sont pas convertis automatiquement.
+À la lecture d’un état ou d’un genesis, les adresses équivalentes ne peuvent pas
+être déclarées deux fois. Le stockage d’un compte vide (nonce, solde et code
+nuls) est supprimé, car il ne participe pas à la racine d’état. Les formats
+historiques des snapshots de consensus conservent leur encodage authentifié,
+indépendamment des métadonnées de présentation du RPC. RocksDB verrouille son dossier
 pour empêcher deux processus de l'ouvrir simultanément.
 
 ## Travail restant

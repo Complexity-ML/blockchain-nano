@@ -1,4 +1,5 @@
 #include "nano/consensus_bellatrix_store_snapshot.hpp"
+#include "consensus_execution_snapshot_json.hpp"
 #include <source_location>
 namespace nano {
 namespace {
@@ -13,7 +14,7 @@ BellatrixEpochRules epoch_rules(const BellatrixForkBlockRules& r){return {r.tran
 Json profile(const BellatrixForkBlockRules& r){auto out=Json::array({altair_transition_profile(r.transition.consensus),num(r.slot_duration_ms),num(r.attestation_due_ms),num(r.proposer_score_boost),num(static_cast<uint64_t>(r.boost_profile)),quantity(r.transition.chain_id),num(static_cast<uint64_t>(r.transition.replay_policy)),num(r.transition.seconds_per_slot),num(r.transition.maximum_state_bytes),num(r.transition.execution.extra_data_bytes),num(r.transition.execution.transaction_bytes),num(r.transition.execution.transactions)});if(!r.deposit_contract_code_hash.empty()){require(r.deposit_contract_code_hash.size()==32);out.push_back(hex(r.deposit_contract_code_hash));}if(r.native_deposit_votes){require(!r.deposit_contract_code_hash.empty());out.push_back("nano-native-eth1-v1");}return out;}
 Json slot_snapshot(const BellatrixSlotState& s){return Json::array({hex(s.ssz),s.last_processed_epoch?Json(num(*s.last_processed_epoch)):Json(nullptr)});}
 BellatrixSlotState slot_restore(const Json& j,size_t budget){require(j.is_array()&&j.size()==2&&j[0].is_string());const auto& hexstate=j[0].get_ref<const std::string&>();require(hexstate.starts_with("0x")&&hexstate.size()%2==0&&(hexstate.size()-2)/2<=budget);BellatrixSlotState s{unhex(hexstate),std::nullopt};if(!j[1].is_null())s.last_processed_epoch=number(j[1]);return s;}
-Json execution(const BellatrixForkBlock& b,const std::function<void()>& cancel){Json receipts=Json::array();for(const auto& receipt:b.receipts)receipts.push_back(receipt.to_json());auto out=Json::array({b.execution_block.to_json(true),b.execution_state.to_json(),receipts});if(b.deposit_history)out.push_back(b.deposit_history->snapshot(cancel));return out;}
+Json execution(const BellatrixForkBlock& b,const std::function<void()>& cancel){Json receipts=Json::array();for(const auto& receipt:b.receipts)receipts.push_back(receipt.to_json());auto out=Json::array({snapshot_detail::execution_block_json(b.execution_block),b.execution_state.to_json(),receipts});if(b.deposit_history)out.push_back(b.deposit_history->snapshot(cancel));return out;}
 ConsensusSlashingState registry(const BellatrixForkStore& s,const BellatrixForkBlockRules& r,const BellatrixStoreSnapshotLimits& l,const std::function<void()>& cancel){
  const auto& b=s.blocks.at(s.timed.view.justified.root);
  if(s.timed.view.justified.root==s.timed.view.anchor&&s.timed.view.justified.epoch==b.header.slot/r.transition.consensus.epoch.ffg.slots_per_epoch)return bellatrix_fork_block_context(b.state,b.header,epoch_rules(r),r.transition.consensus.state,cancel).registry;

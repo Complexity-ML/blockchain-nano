@@ -54,7 +54,7 @@ Int envelope_chain_id(const Bytes& input){
  if(v<35)throw std::invalid_argument("invalid legacy v");
  return Int((v-35)/2);
 }
-Json tx_json(const SignedTransaction& tx,const Block* block=nullptr,size_t index=0){auto result=tx.to_json();if(tx.tx.type>=2&&block)result["gasPrice"]=quantity(tx.tx.effective_gas_price(block->header.base_fee.value_or(Int(0))));result["blockHash"]=block?Json(hex(block->header.hash())):Json(nullptr);result["blockNumber"]=block?Json(quantity(block->header.number)):Json(nullptr);result["transactionIndex"]=block?Json(quantity(Int(index))):Json(nullptr);return result;}
+Json tx_json(const SignedTransaction& tx,const Block* block=nullptr,size_t index=0){auto result=tx.to_json();if(tx.tx.type>=2)result["gasPrice"]=quantity(block?tx.tx.effective_gas_price(block->header.base_fee.value_or(Int(0))):tx.tx.max_fee);result["blockHash"]=block?Json(hex(block->header.hash())):Json(nullptr);result["blockNumber"]=block?Json(quantity(block->header.number)):Json(nullptr);result["transactionIndex"]=block?Json(quantity(Int(index))):Json(nullptr);return result;}
 Json block_json(const Block& b,bool full){auto result=b.to_json(full);if(full)for(size_t i=0;i<b.transactions.size();++i)result["transactions"][i]=tx_json(b.transactions[i],&b,i);return result;}
 Transaction simulation_transaction(Json call){
  // Nullable RPC fee fields are absent, not transaction-type selectors.
@@ -414,7 +414,14 @@ Json Rpc::dispatch(const std::string& method,const Json& p,const Estimate& estim
   charge_transactions(1);auto tx=SignedTransaction::decode(bytes);
   if(!chain_.submit(tx))throw RpcError(-32000,"Transaction rejected by pool");return hex(tx.hash());
  }
- if(method=="txpool_content"||method=="txpool_status"){arity(p,0,0);auto result=chain_.pool_info(method=="txpool_content");if(method=="txpool_status")for(const auto* field:{"pending","queued"})result[field]=quantity(Int(std::to_string(result.at(field).get<uint64_t>())));return result;}
+ if(method=="txpool_content"||method=="txpool_status"){
+  arity(p,0,0);auto result=chain_.pool_info(method=="txpool_content");
+  for(const auto* field:{"pending","queued"}){
+   if(method=="txpool_status")result[field]=quantity(Int(std::to_string(result.at(field).get<uint64_t>())));
+   else for(auto& account:result[field])for(auto& tx:account)if(quantity(tx.value("type",Json("0x0")))>=2)tx["gasPrice"]=tx.at("maxFeePerGas");
+  }
+  return result;
+ }
  if(method=="nno_startValidating"||method=="nno_stopValidating"){
   arity(p,0,0);
   if(!wallets_.get_wallet(coinbase_))throw RpcError(-32000,"Configured coinbase wallet must be unlocked");
@@ -633,7 +640,7 @@ Json Rpc::dispatch(const std::string& method,const Json& p,const Estimate& estim
   arity(p,1,1);auto addr=address(p[0].get<std::string>());auto selected=chain_.next_validator();return Json{{"selected",selected&&address(*selected)==addr},{"selectedValidator",selected?Json(*selected):Json(nullptr)},{"blockNumber",quantity(chain_.tip().header.number)},{"yourAddress",addr}};
  }
  if(method=="validator_getPendingTransactions"){
-  arity(p,0,1);Int limit=p.empty()?chain_.tip().header.gas_limit:quantity(p[0]);Json result=Json::array();for(const auto& tx:chain_.pending_transactions(limit))result.push_back(tx.to_json());return result;
+  arity(p,0,1);Int limit=p.empty()?chain_.tip().header.gas_limit:quantity(p[0]);Json result=Json::array();for(const auto& tx:chain_.pending_transactions(limit))result.push_back(tx_json(tx));return result;
  }
  if(method=="validator_getSyncStatus"){
   arity(p,0,0);return network_status();

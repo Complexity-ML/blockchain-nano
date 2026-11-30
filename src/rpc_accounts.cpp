@@ -65,7 +65,10 @@ Json Rpc::account_request(const std::string& method,const Json& params,const Est
  wallet=wallets_.get_wallet(sender);if(!wallet)throw RpcError(-32000,"Account is not unlocked");
  if(!data.contains("nonce"))data["nonce"]=quantity(chain_.pending_nonce(sender));
  auto signed_tx=wallet->sign_transaction(Transaction::from_json(data));
- if(method=="eth_signTransaction")return Json{{"raw",hex(signed_tx.raw())},{"tx",signed_tx.to_json()}};
+ if(method=="eth_signTransaction"){
+  auto result=signed_tx.to_json();if(signed_tx.tx.type>=2)result["gasPrice"]=quantity(signed_tx.tx.max_fee);
+  return Json{{"raw",hex(signed_tx.raw())},{"tx",std::move(result)}};
+ }
  if(!chain_.submit(signed_tx))throw RpcError(-32000,"Transaction rejected by pool");return hex(signed_tx.hash());
 }
 }

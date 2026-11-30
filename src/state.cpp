@@ -15,7 +15,27 @@ size_t State::snapshot(){snapshots_.push_back(accounts_);return snapshots_.size(
 void State::revert(size_t id){if(id>=snapshots_.size())throw std::out_of_range("invalid snapshot");accounts_=snapshots_[id];snapshots_.resize(id);}
 void State::commit(size_t id){if(id>=snapshots_.size())throw std::out_of_range("invalid snapshot");snapshots_.resize(id);}
 Json State::to_json()const{Json j=Json::object();for(const auto& [addr,acc]:accounts_)j[addr]=acc.to_json();return j;}
-State State::from_json(const Json& j){State state;for(const auto& [addr,data]:j.items()){auto& a=state.get(addr);a.balance=quantity(data.value("balance",Json("0x0")));a.nonce=quantity(data.value("nonce",Json("0x0")));a.code=unhex(data.value("code",std::string("0x")));if(data.contains("storage"))for(const auto& [k,v]:data["storage"].items())state.set_storage(addr,quantity(Json(k)),quantity(v));}return state;}
+State State::from_json(const Json& j){
+ if(!j.is_object())throw std::invalid_argument("state must be an account object");
+ State state;
+ for(const auto& [addr,data]:j.items()){
+  if(!data.is_object())throw std::invalid_argument("account must be an object");
+  const auto canonical=address(addr);
+  auto [entry,inserted]=state.accounts_.try_emplace(canonical);
+  if(!inserted)throw std::invalid_argument("duplicate normalized account address");
+  auto& a=entry->second;
+  a.balance=quantity(data.value("balance",Json("0x0")));a.nonce=quantity(data.value("nonce",Json("0x0")));
+  a.code=unhex(data.value("code",std::string("0x")));
+  if(data.contains("storage")){
+   if(!data.at("storage").is_object())throw std::invalid_argument("account storage must be an object");
+   for(const auto& [k,v]:data.at("storage").items())state.set_storage(canonical,quantity(Json(k)),quantity(v));
+  }
+  // Empty accounts are omitted from State::root. Retaining their storage would
+  // allow CREATE behavior to differ between states with the same commitment.
+  if(a.empty())a.storage.clear();
+ }
+ return state;
+}
 Json Log::to_json()const{Json t=Json::array();for(const auto& topic:topics)t.push_back(hex(topic));return {{"address",address},{"topics",t},{"data",hex(data)}};}
 Bytes logs_bloom(const std::vector<Log>& logs){Bytes bloom(256);auto add=[&](const Bytes& data){auto h=keccak(data);for(size_t i=0;i<6;i+=2){unsigned bit=((unsigned(h[i])<<8)|h[i+1])&2047;bloom[255-bit/8]|=uint8_t(1<<(bit%8));}};for(const auto& log:logs){add(unhex(address(log.address)));for(const auto& topic:log.topics){if(topic.size()!=32)throw std::invalid_argument("topic width");add(topic);}}return bloom;}
 }
