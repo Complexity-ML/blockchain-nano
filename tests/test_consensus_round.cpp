@@ -169,21 +169,23 @@ int main(){try{
     FinalityVote v;v.height=u64(candidate.header.number);v.step=VoteStep::precommit;v.validator=signer;v.validator_set_hash=voting_set_hash(members);v.block_hash=candidate.header.hash();sign_vote(v,key,1337,domain);votes.push_back(v);
    }chain.import_certified_block(candidate,0,votes,candidate.header.timestamp);
   };
-  while(chain.tip().header.number<100)certify(next_proposal());
+  Transaction exit;exit.chain_id=1337;exit.nonce=chain.state().get(newcomer).nonce;exit.to=registry;exit.gas=500000;exit.gas_price=2000000000;exit.data=unhex(staking.at("methodIdentifiers").at("requestExit()"));
+  auto exit_tx=SignedTransaction::sign(exit,newcomer_key);check(chain.submit(exit_tx),"exit request submitted");certify(next_proposal());auto exit_height=chain.tip().header.number;check(chain.store().receipt(exit_tx.hash())->success,"certified exit request");
+  while(chain.tip().header.number<exit_height+100)certify(next_proposal());
   Transaction withdrawal;withdrawal.chain_id=1337;withdrawal.nonce=chain.state().get(newcomer).nonce;withdrawal.to=registry;withdrawal.gas=500000;withdrawal.gas_price=2000000000;withdrawal.data=unhex(staking.at("methodIdentifiers").at("withdrawStake()"));
   auto signed_withdrawal=SignedTransaction::sign(withdrawal,newcomer_key);check(chain.submit(signed_withdrawal),"validator withdrawal submitted after lock period");
   auto old_members=chain.voting_set();auto departing=next_proposal();certify(departing);
-  check(chain.tip().header.number==101&&chain.store().receipt(signed_withdrawal.hash())->success&&chain.stake(newcomer)==0&&chain.voting_set().size()==4,"certified withdrawal removes voting rights");
-  reactors[4]->tick(start+std::chrono::seconds(100),1224);check(reactors[4]->snapshot().is_null(),"removed validator stops gossip and signing without restart");
-  auto candidate=next_proposal();FinalityVote unauthorized;unauthorized.height=102;unauthorized.step=VoteStep::prevote;unauthorized.validator=newcomer;unauthorized.block_hash=candidate.header.hash();
+  check(chain.tip().header.number==exit_height+101&&chain.store().receipt(signed_withdrawal.hash())->success&&chain.stake(newcomer)==0&&chain.voting_set().size()==4,"certified withdrawal removes voting rights");
+  reactors[4]->tick(start+std::chrono::seconds(100),Int(chain.tip().header.timestamp+12));check(reactors[4]->snapshot().is_null(),"removed validator stops gossip and signing without restart");
+  auto candidate=next_proposal();FinalityVote unauthorized;unauthorized.height=u64(Int(chain.tip().header.number+1));unauthorized.step=VoteStep::prevote;unauthorized.validator=newcomer;unauthorized.block_hash=candidate.header.hash();
   for(const auto& set:{old_members,chain.voting_set()}){unauthorized.validator_set_hash=voting_set_hash(set);sign_vote(unauthorized,newcomer_key,1337,domain);bool refused=false;
-   try{decode_vote_message(encode_vote_message(unauthorized,1337,domain),chain.voting_set(),1337,domain,102,0);}catch(const std::exception&){refused=true;}check(refused,"removed key rejected with either old or current set hash");
+   try{decode_vote_message(encode_vote_message(unauthorized,1337,domain),chain.voting_set(),1337,domain,u64(Int(chain.tip().header.number+1)),0);}catch(const std::exception&){refused=true;}check(refused,"removed key rejected with either old or current set hash");
   }
   tx.nonce=chain.state().get(newcomer).nonce;auto registration_again=SignedTransaction::sign(tx,newcomer_key);check(chain.submit(registration_again),"withdrawn account can submit a new signed registration");
   auto rejoining=next_proposal();certify(rejoining);check(chain.store().receipt(registration_again.hash())->success&&chain.voting_set().size()==5,"re-registration derives renewed membership");
-  auto fresh=next_proposal();Json message={{"version",1},{"height","0x67"},{"round","0x0"},{"previous",nullptr},{"proposal",fresh.to_json(true)},{"votes",Json::array()}};
+  auto fresh=next_proposal();Json message={{"version",1},{"height",quantity(fresh.header.number)},{"round","0x0"},{"previous",nullptr},{"proposal",fresh.to_json(true)},{"votes",Json::array()}};
   reactors[4]->receive(message,start+std::chrono::seconds(101),fresh.header.timestamp);reactors[4]->tick(start+std::chrono::seconds(101),fresh.header.timestamp);
-  auto resumed=reactors[4]->snapshot();bool voted=false;for(const auto& encoded:resumed.at("votes")){auto vote=decode_vote_message(encoded.get<std::string>(),chain.voting_set(),1337,domain,103,0);if(address(vote.validator)==address(newcomer)){check(vote.step==VoteStep::prevote&&vote.block_hash==fresh.header.hash(),"returning validator votes only for current proposal");voted=true;}}
+  auto resumed=reactors[4]->snapshot();bool voted=false;for(const auto& encoded:resumed.at("votes")){auto vote=decode_vote_message(encoded.get<std::string>(),chain.voting_set(),1337,domain,u64(fresh.header.number),0);if(address(vote.validator)==address(newcomer)){check(vote.step==VoteStep::prevote&&vote.block_hash==fresh.header.hash(),"returning validator votes only for current proposal");voted=true;}}
   check(voted&&chain.audit().at("verified")==true,"same reactor resumes current-height voting after certified re-registration");
   auto reserved=resumed.at("votes");reactors[4].reset();nodes[4].reset();
   nodes[4]=std::make_unique<Blockchain>(root/"joining-node-4",joining_genesis);reactors[4]=std::make_unique<BftReactor>(*nodes[4],root/"joining-journal-4",newcomer_key);

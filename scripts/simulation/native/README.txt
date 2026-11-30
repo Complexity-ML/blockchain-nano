@@ -18,3 +18,16 @@ Valid certificates may contain different quorum subsets. Block bodies must agree
 This does not qualify libp2p/WAN, Beacon lifecycle, bridge, migrations, disk/memory saturation, remote CI or independent security review. No physical energy measurement is claimed.
 
 The full local results, Parquet archive, databases, binaries and traces are not committed.
+
+Validator lifecycle and stopped recovery:
+Set NANO_ETHERS_MODULE to an installed ethers v6 module (ABI encoding only).
+python3 scripts/simulation/native/lifecycle.py
+NANO_SIM_SEED=42 NANO_SIM_NIL_PROOF=1 python3 scripts/simulation/native/lifecycle.py
+
+The lifecycle driver starts at genesis, deploys the actual NanoStaking bytecode,
+and executes registrations, signed double-vote penalties, challenge-window
+withdrawals and re-registration. It compares native vote hashes against the
+contract, rejects malformed/foreign/replayed evidence, and verifies stopped
+physical copies of both the chain and signer journal before restoring to a new
+path. The original signer stays stopped after backup; this does not authorize
+restoring an older signing journal after the key signed newer votes elsewhere.

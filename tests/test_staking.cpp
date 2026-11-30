@@ -164,7 +164,8 @@ int main(int argc,char** argv){try{
   check(request("nno_withdrawStake",{second}).contains("error")&&producer.pending_count()==0,"early withdrawal rejected without queuing a transaction");
   check(request("nno_registerValidator",{"0x00000000000000000000000000000000000000ff",quantity(minimum)}).contains("error"),"RPC cannot register an address without its signing key");
   Rpc public_rpc(producer);check(public_rpc.handle(Json{{"jsonrpc","2.0"},{"id",1},{"method","nno_addStake"},{"params",Json::array({second,"0x1"})}}).contains("error"),"public RPC cannot sign with unavailable wallet");
-  while(producer.tip().header.number<102)produce();
+  hash=call("nno_requestExit",{second});produce();check(producer.store().receipt(unhex(hash))->success,"exit request executes");
+  auto exit_height=producer.tip().header.number;while(producer.tip().header.number<exit_height+101)produce();
   auto balance=producer.state().get(target).balance;hash=call("nno_withdrawStake",{second});
   check(producer.state().get(target).balance==balance&&producer.stake(second)==minimum*3/2,"withdrawal remains pending until included");
   produce();check(producer.store().receipt(unhex(hash))->success&&producer.stake(second)==0&&producer.validators().size()==1,"withdrawal removes validator through executed contract");
@@ -182,7 +183,8 @@ int main(int argc,char** argv){try{
   check(execute(std::nullopt,constructor).success,"contract validator deployed");
   auto selector=[&](const char* name){return unhex(receiver_artifact.at("methodIdentifiers").at(name));};
   check(execute(receiver,selector("register()"),minimum).success&&producer.stake(receiver)==minimum,"contract validator registered through signed transaction");
-  Int unlock_height=producer.tip().header.number+100;
+  check(execute(receiver,selector("requestExit()")).success,"contract validator requests exit");
+  Int unlock_height=producer.tip().header.number+101;
   while(producer.tip().header.number<unlock_height)produce();
   auto locked_balance=producer.state().get(target).balance;
   auto failed=execute(receiver,selector("withdraw()"));

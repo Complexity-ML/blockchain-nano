@@ -485,6 +485,11 @@ if(NANO_NETWORK_EXECUTABLE)
  set_tests_properties(installed_runtime_package_loadability PROPERTIES TIMEOUT 60 LABELS qualification_install_public)
 endif()
 
+add_executable(nano-bft-staking-tests tests/test_bft_staking.cpp)
+target_link_libraries(nano-bft-staking-tests PRIVATE nano_core)
+add_test(NAME bft_staking COMMAND nano-bft-staking-tests)
+set_tests_properties(bft_staking PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 60 LABELS "staking;bft;slashing")
+
 add_executable(nano-staking-tests tests/test_staking.cpp)
 target_link_libraries(nano-staking-tests PRIVATE nano_core)
 add_test(NAME staking COMMAND nano-staking-tests)

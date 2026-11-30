@@ -11,9 +11,9 @@ Int nano_amount(const std::string& input){
  fraction.resize(18,'0');Int amount=quantity(Json(whole))*Int("1000000000000000000")+quantity(Json(fraction));if(amount>=(Int(1)<<256))throw std::invalid_argument("amount exceeds uint256");return amount;
 }
 Json submit_staking(RpcClient& client,const Wallet& wallet,const std::string& target,const std::string& operation,const Int& value){
- bool withdraw=operation=="stake-withdraw";
- if(operation!="stake-register"&&operation!="stake-add"&&!withdraw)throw std::invalid_argument("invalid staking operation");
- if(value<0||(!withdraw&&value==0)||(withdraw&&value!=0))throw std::invalid_argument("invalid staking value");
+ bool withdraw=operation=="stake-withdraw",exit=operation=="stake-exit";
+ if(operation!="stake-register"&&operation!="stake-add"&&!withdraw&&!exit)throw std::invalid_argument("invalid staking operation");
+ if(value<0||(!withdraw&&!exit&&value==0)||((withdraw||exit)&&value!=0))throw std::invalid_argument("invalid staking value");
  bytes(value,32);
  auto destination=address(target);
  if(unhex(client.call("eth_getCode",{destination,"latest"}).get<std::string>()).empty())throw std::invalid_argument("staking target has no deployed code");
@@ -21,7 +21,7 @@ Json submit_staking(RpcClient& client,const Wallet& wallet,const std::string& ta
  if(!configured.is_string()||address(configured.get<std::string>())!=destination)throw std::invalid_argument("staking target differs from the chain staking contract");
  Transaction tx;tx.to=destination;tx.value=value;tx.chain_id=quantity(client.call("eth_chainId"));
  tx.nonce=quantity(client.call("eth_getTransactionCount",{wallet.address(),"pending"}));tx.gas_price=quantity(client.call("eth_gasPrice"));
- std::string signature=withdraw?"withdrawStake()":operation=="stake-add"?"addStake()":"registerValidator()";
+ std::string signature=exit?"requestExit()":withdraw?"withdrawStake()":operation=="stake-add"?"addStake()":"registerValidator()";
  tx.data=keccak(Bytes(signature.begin(),signature.end()));tx.data.resize(4);
  Json call=tx.to_json();call.erase("gas");call["from"]=wallet.address();
  tx.gas=quantity(client.call("eth_estimateGas",{call}));auto latest=client.call("eth_getBlockByNumber",{"latest",false});
@@ -33,9 +33,9 @@ Json submit_staking(RpcClient& client,const Wallet& wallet,const std::string& ta
 int rpc_command(int argc,char** argv){
  if(argc<4)throw std::invalid_argument("rpc <URL> <info|nodes|network|balance|send|deploy|receipt|mine> [arguments]");
  std::string command=argv[3];bool send=command=="send",deploy=command=="deploy";
- bool stake_register=command=="stake-register",stake_add=command=="stake-add",stake_withdraw=command=="stake-withdraw";
- bool staking=stake_register||stake_add||stake_withdraw;
- if((command=="info"||command=="nodes"||command=="network"||command=="mine")?argc!=4:(command=="balance"||command=="receipt")?argc!=5:(send||stake_register||stake_add)?argc!=7:stake_withdraw?argc!=6:deploy?(argc<6||argc>8):true)throw std::invalid_argument("invalid RPC command arguments");
+ bool stake_register=command=="stake-register",stake_add=command=="stake-add",stake_withdraw=command=="stake-withdraw",stake_exit=command=="stake-exit";
+ bool staking=stake_register||stake_add||stake_withdraw||stake_exit;
+ if((command=="info"||command=="nodes"||command=="network"||command=="mine")?argc!=4:(command=="balance"||command=="receipt")?argc!=5:(send||stake_register||stake_add)?argc!=7:(stake_withdraw||stake_exit)?argc!=6:deploy?(argc<6||argc>8):true)throw std::invalid_argument("invalid RPC command arguments");
  RpcClient client({argv[2]},std::chrono::seconds(10),1);
  if(command=="mine"){std::cout<<client.call("evm_mine").dump()<<"\n";return 0;}
  if(command=="info"){
@@ -48,7 +48,7 @@ int rpc_command(int argc,char** argv){
  }
  if(command=="receipt"){auto hash=unhex(argv[4]);if(hash.size()!=32)throw std::invalid_argument("expected transaction hash");std::cout<<client.call("eth_getTransactionReceipt",{hex(hash)}).dump(2)<<"\n";return 0;}
  const char* password=std::getenv("NANO_WALLET_PASSWORD");if(!password||!*password)throw std::invalid_argument("NANO_WALLET_PASSWORD is required");auto wallet=Wallet::from_keyfile(argv[4],password);
- if(staking){std::cout<<submit_staking(client,wallet,argv[5],command,stake_withdraw?Int(0):nano_amount(argv[6])).dump(2)<<"\n";return 0;}
+ if(staking){std::cout<<submit_staking(client,wallet,argv[5],command,(stake_withdraw||stake_exit)?Int(0):nano_amount(argv[6])).dump(2)<<"\n";return 0;}
  Transaction tx;tx.chain_id=quantity(client.call("eth_chainId"));tx.nonce=quantity(client.call("eth_getTransactionCount",{wallet.address(),"pending"}));tx.gas_price=quantity(client.call("eth_gasPrice"));
  uint64_t timeout=120;
  if(send){tx.to=address(argv[5]);tx.value=nano_amount(argv[6]);}

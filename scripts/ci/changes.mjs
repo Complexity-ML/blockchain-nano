@@ -4,7 +4,7 @@ import {pathToFileURL} from 'node:url';
 const sha=value=>typeof value==='string'&&/^[0-9a-f]{40}$/.test(value);
 export function coreRequired(paths){
  if(!Array.isArray(paths)||paths.some(p=>typeof p!=='string'||!p||p.startsWith('/')||p.includes('\0')||p.split('/').includes('..')))throw Error('Invalid change paths');
- return paths.some(p=>/^(src|include|network|cmake|third_party|genesis)\//.test(p)||/^tests\/(fixtures\/|.*\.(cpp|hpp|h)$)/.test(p)||['CMakeLists.txt','Dockerfile','dependencies.lock.json','scripts/ci/core.sh'].includes(p)||(p.startsWith('.github/workflows/')&&p!=='.github/workflows/doppler-review.yml'));
+ return paths.some(p=>/^(src|include|network|cmake|third_party|genesis|contracts)\//.test(p)||/^tests\/(fixtures\/|.*\.(cpp|hpp|h)$)/.test(p)||['CMakeLists.txt','Dockerfile','dependencies.lock.json','scripts/ci/core.sh'].includes(p)||(p.startsWith('.github/workflows/')&&p!=='.github/workflows/doppler-review.yml'));
 }
 export function networkRequired(paths){
  coreRequired(paths); // Apply the same path validation before classifying.

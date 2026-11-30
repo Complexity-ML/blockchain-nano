@@ -2,7 +2,7 @@
 
 # NanoStaking
 
-Ce guide concerne le profil PoS historique (`consensus=pos`). Le profil Beacon
+Ce guide concerne le profil PoS (`consensus=pos`), avec preuves de double vote BFT. Le profil Beacon
 utilise son registre et ses transitions de consensus propres ; son genesis
 refuse le paramètre historique `stakingContract`. Ce contrat ne remplace donc
 pas les dépôts, sorties et sanctions du profil Beacon.
@@ -20,11 +20,24 @@ RPC ne modifie immédiatement les soldes ou le registre local.
 - `registerValidator()` inscrit uniquement l'émetteur, avec le montant envoyé.
 - `addStake()` augmente son dépôt et renouvelle le verrouillage.
 - Verrouillage : 100 blocs après inscription ou ajout.
-- `withdrawStake()` retire la totalité après verrouillage. Le dernier validateur
-  ne peut pas sortir avant l'inscription d'un remplaçant, afin de conserver un
-  producteur. Le remboursement et la suppression sont atomiques.
+- `requestExit()` retire immédiatement les droits de vote après inclusion. Le dernier
+  validateur actif ne peut pas demander sa sortie.
+- `withdrawStake()` rembourse le dépôt restant après la demande de sortie et
+  100 blocs complets de contestation : au plus tôt au bloc de sortie + 101,
+  et après tout verrouillage lié au dépôt. Le remboursement est atomique.
 - Pas de propriétaire, proxy ou retrait administrateur. Un verrou protège les
-  appels réentrants. Le slashing du module natif n'est pas raccordé au contrat.
+  appels réentrants.
+- `reportDoubleVote(a,b)` vérifie deux signatures BFT contradictoires pour la même
+  hauteur, le même tour, la même étape, le même ensemble et le même signataire.
+  Le domaine RLP est celui du C++ (`Nano/BFT/Vote`), lié au chainId et au genesis.
+  Une preuve valide confisque 10 % du dépôt restant ; une seule sanction par
+  validateur et hauteur, même en inversant les preuves. Les sommes confisquées
+  restent bloquées dans le contrat, sans bénéficiaire ni retrait administrateur.
+- Les signatures doivent être canoniques (low-s). Une preuve expire après
+  100 blocs et ne peut pas viser une inscription ultérieure. Les preuves restent
+  recevables pendant la sortie pour les hauteurs où le validateur pouvait voter.
+- Le constructeur capture le hash du bloc 0 avec BLOCKHASH : déployer le registre
+  entre les blocs 1 et 256 de la nouvelle chaîne.
 
 ## Construire les artefacts
 
@@ -69,6 +82,8 @@ Remplacer `CONTRACT` par l'adresse vérifiée du contrat :
 ```sh
 nano rpc http://127.0.0.1:8545 stake-register validator.json CONTRACT 10000
 nano rpc http://127.0.0.1:8545 stake-add validator.json CONTRACT 1
+nano rpc http://127.0.0.1:8545 stake-exit validator.json CONTRACT
+# Attendre la hauteur withdrawAfter(address), puis :
 nano rpc http://127.0.0.1:8545 stake-withdraw validator.json CONTRACT
 ```
 

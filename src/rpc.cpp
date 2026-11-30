@@ -434,13 +434,13 @@ Json Rpc::dispatch(const std::string& method,const Json& p,const Estimate& estim
   if(!eligible)throw RpcError(-32000,"Configured coinbase is not an active validator");
   validating_=true;validator_error_.clear();validator_due_=std::chrono::steady_clock::now();return true;
  }
- if(method=="nno_registerValidator"||method=="nno_addStake"||method=="nno_withdrawStake"){
-  bool withdraw=method=="nno_withdrawStake";arity(p,withdraw?1:2,withdraw?1:2);
+ if(method=="nno_registerValidator"||method=="nno_addStake"||method=="nno_withdrawStake"||method=="nno_requestExit"){
+  bool withdraw=method=="nno_withdrawStake",exit=method=="nno_requestExit";arity(p,(withdraw||exit)?1:2,(withdraw||exit)?1:2);
   auto sender=address(p[0].get<std::string>());const auto& target=chain_.genesis().staking_contract;
   if(target.empty()||chain_.state().get(target).code.empty())throw RpcError(-32000,"Staking contract is not deployed");
-  auto signature=withdraw?std::string("withdrawStake()"):method=="nno_addStake"?std::string("addStake()"):std::string("registerValidator()");
+  auto signature=exit?std::string("requestExit()"):withdraw?std::string("withdrawStake()"):method=="nno_addStake"?std::string("addStake()"):std::string("registerValidator()");
   auto selector=keccak(Bytes(signature.begin(),signature.end()));selector.resize(4);
-  Int value=withdraw?Int(0):quantity(p[1]);if(!withdraw&&value==0)throw RpcError(-32602,"Stake amount must be positive");
+  Int value=(withdraw||exit)?Int(0):quantity(p[1]);if(!withdraw&&!exit&&value==0)throw RpcError(-32602,"Stake amount must be positive");
   Json tx={{"from",sender},{"to",target},{"value",quantity(value)},{"data",hex(selector)}};
   // The inclusion block changes lockedUntil even if the estimate sees the same height.
   Int gas_estimate=quantity(estimate?estimate(tx):dispatch("eth_estimateGas",Json::array({tx})));
