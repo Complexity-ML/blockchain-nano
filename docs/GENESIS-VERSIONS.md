@@ -1,14 +1,15 @@
 # Genesis livrés et activation des signatures
 
 `genesis/mainnet.json` et `genesis/testnet.json` activent désormais
-`posSignatureVersion: 1`. Le producteur d’amorçage est l’adresse déjà utilisée
+`posSignatureVersion: 1` et sélectionnent explicitement `evmFork: "Shanghai"`.
+Le producteur d’amorçage est l’adresse déjà utilisée
 par Nano : `0x311384E7e4803AdBDB1D8ab46b973eeE0f9cF55B`. Aucune clé privée
 n’est ajoutée au dépôt. Les allocations et chain IDs restent inchangés.
 
 | Fichier | Chain ID | Hash du genesis signé |
 | --- | --- | --- |
-| mainnet.json | 7770 | `0x94112c34ed57a1c9ab79011df4eb04b6f53f54ba1e51e118154a50391db25603` |
-| testnet.json | 77777 | `0xab9b61774ac656e1afa2adb8aa9faec0ccf4a7f1b4aa949ae7021eec0db6a932` |
+| mainnet.json | 7770 | `0x10ee7b25c2ff631729555727381dd1b1a72f76e6d950967ffe8d8403bdc81c45` |
+| testnet.json | 77777 | `0xf5cde58d09f02535181aadea24b658ef1f751253627b38a238125045744241fd` |
 
 Le domaine de signature modifie le hash du genesis. Ces fichiers définissent
 ainsi de nouvelles identités de chaîne, incompatibles avec les bases précédentes.
@@ -180,8 +181,9 @@ que la sélection des règles par fork et leur activation ne sont pas établies.
 `config.evmFork: "Shanghai"` active les règles EVM Shanghai au bloc genesis.
 Le domaine `Nano/EVM/Shanghai/v1` est engagé dans le hash du genesis. Une base
 Shanghai ne peut pas être rouverte avec un genesis Paris, et réciproquement.
-Les fichiers mainnet/testnet livrés restent inchangés ; modifier cette option
-ne constitue pas une migration d'une chaîne déjà existante. Aucun calendrier
+Les fichiers mainnet/testnet livrés sélectionnent désormais Shanghai explicitement.
+Cette sélection définit une nouvelle identité et ne constitue pas une migration
+d'une chaîne déjà existante. Aucun calendrier
 de changement de règles en cours de chaîne n'est encore implémenté.
 
 La limite d'initcode de 49 152 octets et son coût par mot sont appliqués dans

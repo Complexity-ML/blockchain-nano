@@ -4,7 +4,7 @@ Nano est une blockchain C++20 avec EVM native, stockage RocksDB et réseau
 cpp-libp2p. Le cœur et les tests d’intégration s’exécutent sans interpréteur
 Python. Le prototype historique ne constitue plus une cible de compatibilité.
 La préparation à un réseau public reste en cours ; voir `docs/PRODUCTION-GOAL.md`.
-Les genesis livrés activent les signatures de producteur
+Les genesis livrés activent Shanghai et les signatures de producteur
 (voir `docs/GENESIS-VERSIONS.md`).
 
 ## Compiler et tester
