@@ -92,8 +92,9 @@ inscrits, le producteur bootstrap est celui du Python. `validate` contrôle la
 sélection du producteur ; `import` vérifie aussi les engagements d'exécution.
 Le registre PoS (mises, verrous, compteurs) est enregistré avec chaque bloc et
 restauré au démarrage. Les inscriptions, ajouts et retraits passent par des
-transactions signées vers le contrat NanoStaking. Comme le format Python, le bloc
-PoS ne contient pas de signature authentifiant son producteur.
+transactions signées vers le contrat NanoStaking. Les genesis livrés activent
+`posSignatureVersion=1` : chaque bloc PoS porte une preuve signée authentifiant
+son producteur. Le profil historique `posSignatureVersion=0` reste sans signature.
 Les oncles PoW sont validés lors du rejeu.
 La sélection des transactions respecte les nonces même si les frais de la
 transaction suivante sont supérieurs. Le pool est actuellement en mémoire.
@@ -135,6 +136,9 @@ n'est chargée par défaut :
 `eth_accounts` expose les comptes explicitement chargés ; il est vide par défaut.
 `nano serve` démarre uniquement le RPC ; `nano run` raccorde aussi les pairs.
 Les 61 noms de routes Python sont présents ; leur audit comportemental reste partiel.
+Le champ `size` des blocs mesure le corps RLP d’exécution, y compris les oncles
+et les retraits activés ; la preuve de producteur Nano transportée séparément
+n’entre pas dans cette taille.
 
 Les simulations HTTP et WebSocket partagent deux workers dédiés et une capacité de
 huit simulations par nœud, en cours ou réservées. Chaque appel d'un lot compte,
@@ -590,6 +594,10 @@ Chaque réponse JSON du client `nano validator` contient `stats` : adresse,
 blocs soumis avec succès sont comptabilisés. Ces statistiques sont celles de
 la session courante, comme dans le validateur Python ; elles repartent de zéro
 au redémarrage. Avec `--once`, `running` vaut false dans le résultat final.
+Sur les profils Paris et Shanghai, `gasFees` et les revenus cumulés du validateur
+excluent les frais de base brûlés. Le reçu conserve le coût unitaire total dans
+`effectiveGasPrice`. Pour une transaction de type 2, le RPC expose `gasPrice`
+égal au plafond en attente, puis au prix effectivement payé après inclusion.
 
 Le client validateur lit aussi `VALIDATOR_NODES` (URL séparées par des virgules)
 et `VALIDATOR_BLOCK_TIME` (1 à 3600 secondes) lorsque `nodes` ou `block_time`

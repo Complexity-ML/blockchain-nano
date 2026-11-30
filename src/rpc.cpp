@@ -54,7 +54,7 @@ Int envelope_chain_id(const Bytes& input){
  if(v<35)throw std::invalid_argument("invalid legacy v");
  return Int((v-35)/2);
 }
-Json tx_json(const SignedTransaction& tx,const Block* block=nullptr,size_t index=0){auto result=tx.to_json();result["blockHash"]=block?Json(hex(block->header.hash())):Json(nullptr);result["blockNumber"]=block?Json(quantity(block->header.number)):Json(nullptr);result["transactionIndex"]=block?Json(quantity(Int(index))):Json(nullptr);return result;}
+Json tx_json(const SignedTransaction& tx,const Block* block=nullptr,size_t index=0){auto result=tx.to_json();if(tx.tx.type>=2&&block)result["gasPrice"]=quantity(tx.tx.effective_gas_price(block->header.base_fee.value_or(Int(0))));result["blockHash"]=block?Json(hex(block->header.hash())):Json(nullptr);result["blockNumber"]=block?Json(quantity(block->header.number)):Json(nullptr);result["transactionIndex"]=block?Json(quantity(Int(index))):Json(nullptr);return result;}
 Json block_json(const Block& b,bool full){auto result=b.to_json(full);if(full)for(size_t i=0;i<b.transactions.size();++i)result["transactions"][i]=tx_json(b.transactions[i],&b,i);return result;}
 Transaction simulation_transaction(Json call){
  // Nullable RPC fee fields are absent, not transaction-type selectors.
@@ -378,7 +378,20 @@ Json Rpc::dispatch(const std::string& method,const Json& p,const Estimate& estim
   if(tx){auto index=quantity(p[1]);if(index>=Int(b->transactions.size()))return nullptr;return tx_json(b->transactions[size_t(u64(index))],&*b,size_t(u64(index)));}
   return block_json(*b,p.size()==2?p[1].get<bool>():false);
  }
- if(method=="eth_getTransactionByHash"){arity(p,1,1);auto hash=hash_arg(p[0]);auto mined=chain_.store().transaction(hash);if(mined)return *mined;auto pending=chain_.pending_transaction(hash);return pending?tx_json(*pending):Json(nullptr);}
+ if(method=="eth_getTransactionByHash"){
+  arity(p,1,1);auto hash=hash_arg(p[0]);auto mined=chain_.store().transaction(hash);
+  if(mined){
+   // Derive mined prices on read, including indexes written before gasPrice existed.
+   if(quantity(mined->value("type",Json("0x0")))>=2){
+    const auto block=chain_.store().block_by_hash(hash_arg(mined->at("blockHash")));
+    if(!block)throw std::runtime_error("transaction references missing block");
+    const auto tx=Transaction::from_json(*mined);
+    (*mined)["gasPrice"]=quantity(tx.effective_gas_price(block->header.base_fee.value_or(Int(0))));
+   }
+   return *mined;
+  }
+  auto pending=chain_.pending_transaction(hash);return pending?tx_json(*pending):Json(nullptr);
+ }
  if(method=="eth_getTransactionReceipt"){
   arity(p,1,1);auto receipt=chain_.store().receipt(hash_arg(p[0]));if(!receipt)return nullptr;auto result=receipt->to_json();auto b=chain_.store().block_by_number(receipt->block_number);size_t offset=0;if(!b)throw std::runtime_error("receipt references missing block");
   for(size_t i=0;i<u64(receipt->index);++i){auto previous=chain_.store().receipt(b->transactions.at(i).hash());if(!previous)throw std::runtime_error("missing previous receipt");offset+=previous->logs.size();}
@@ -606,7 +619,13 @@ Json Rpc::dispatch(const std::string& method,const Json& p,const Estimate& estim
    }else if(chain_.genesis().bft_version)throw std::invalid_argument("BFT block requires certificate");
    else if(!existing)chain_.import_block(candidate,now);
    if(existing)candidate=std::move(*existing);
-   Int fees=0;for(const auto& tx:candidate.transactions){auto receipt=chain_.store().receipt(tx.hash());if(!receipt)throw std::runtime_error("missing committed receipt");fees+=receipt->gas_used*tx.tx.effective_gas_price(candidate.header.base_fee.value_or(Int(0)));}
+   const auto revision=chain_.genesis().evm_revision;
+   const Int burned_price=(revision==EvmRevision::Paris||revision>=EvmRevision::Shanghai)?candidate.header.base_fee.value_or(Int(0)):Int(0);
+   Int fees=0;for(const auto& tx:candidate.transactions){
+    auto receipt=chain_.store().receipt(tx.hash());if(!receipt)throw std::runtime_error("missing committed receipt");
+    const Int producer_price=tx.tx.effective_gas_price(candidate.header.base_fee.value_or(Int(0)))-burned_price;
+    fees+=receipt->gas_used*producer_price;
+   }
    return Json{{"success",true},{"blockHash",hex(candidate.header.hash())},{"blockNumber",quantity(candidate.header.number)},{"gasUsed",quantity(candidate.header.gas_used)},{"transactionCount",candidate.transactions.size()},{"blockReward",quantity(ProofOfStake::block_reward)},{"gasFees",quantity(fees)},{"totalReward",quantity(Int(ProofOfStake::block_reward+fees))}};
   }catch(const std::exception& e){return Json{{"success",false},{"error",e.what()}};}
  }

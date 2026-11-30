@@ -63,6 +63,16 @@ set_tests_properties(process_trace_backpressure PROPERTIES TIMEOUT 20)
 add_executable(nano-bridge-execution-runner EXCLUDE_FROM_ALL tests/bridge_execution_runner.cpp)
 target_link_libraries(nano-bridge-execution-runner PRIVATE nano_core)
 
+add_executable(nano-rpc-transaction-fee-tests tests/test_rpc_transaction_fees.cpp)
+target_link_libraries(nano-rpc-transaction-fee-tests PRIVATE nano_core)
+add_test(NAME rpc_transaction_fees COMMAND nano-rpc-transaction-fee-tests)
+set_tests_properties(rpc_transaction_fees PROPERTIES TIMEOUT 30)
+
+add_executable(nano-json-serialization-tests tests/test_json_serialization.cpp)
+target_link_libraries(nano-json-serialization-tests PRIVATE nano_core)
+add_test(NAME json_serialization COMMAND nano-json-serialization-tests)
+set_tests_properties(json_serialization PROPERTIES TIMEOUT 30)
+
 add_executable(nano-tests tests/test_core.cpp)
 target_link_libraries(nano-tests PRIVATE nano_core)
 add_test(NAME core COMMAND nano-tests)

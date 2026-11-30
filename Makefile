@@ -36,11 +36,15 @@ $(MCL_ARCHIVE):
 	$(CMAKE) -S third_party/mcl -B build-mcl -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_NO_PACKAGE_REGISTRY=ON -DMCL_BUILD_TESTING=OFF -DMCL_BUILD_SAMPLE=OFF
 	$(CMAKE) --build build-mcl --target mcl_st -j 4
 .PHONY: all test clean
-all: build/nano build/nano-tests build/nano-chain-tests build/nano-rpc-tests build/nano-http-tests build/nano-event-tests build/nano-validator-tests build/nano-migration-tests build/nano-uncle-tests build/nano-staking-tests build/nano-miner-tests build/nano-block-auth-tests
+all: build/nano-rpc-transaction-fee-tests build/nano-json-serialization-tests build/nano build/nano-tests build/nano-chain-tests build/nano-rpc-tests build/nano-http-tests build/nano-event-tests build/nano-validator-tests build/nano-migration-tests build/nano-uncle-tests build/nano-staking-tests build/nano-miner-tests build/nano-block-auth-tests
 build:
 	mkdir -p build
 build/%.o: src/%.cpp | build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
+build/nano-rpc-transaction-fee-tests: tests/test_rpc_transaction_fees.cpp $(OBJECTS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $^ $(LDFLAGS) $(LDLIBS) -o $@
+build/nano-json-serialization-tests: tests/test_json_serialization.cpp $(OBJECTS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $^ $(LDFLAGS) $(LDLIBS) -o $@
 build/nano-tests: tests/test_core.cpp $(OBJECTS)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $^ $(LDFLAGS) $(LDLIBS) -o $@
 build/nano-chain-tests: tests/test_chain.cpp $(OBJECTS)
@@ -67,7 +71,9 @@ build/nano-validator-tests: tests/test_validator.cpp $(OBJECTS)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $^ $(LDFLAGS) $(LDLIBS) -o $@
 build/nano-finality-tests: tests/test_finality.cpp $(OBJECTS)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $^ $(LDFLAGS) $(LDLIBS) -o $@
-test: build/nano-finality-tests build/nano-tests build/nano-chain-tests build/nano-rpc-tests build/nano-http-tests build/nano-event-tests build/nano-validator-tests build/nano-migration-tests build/nano-uncle-tests build/nano-staking-tests build/nano-miner-tests build/nano-block-auth-tests
+test: build/nano-rpc-transaction-fee-tests build/nano-json-serialization-tests build/nano-finality-tests build/nano-tests build/nano-chain-tests build/nano-rpc-tests build/nano-http-tests build/nano-event-tests build/nano-validator-tests build/nano-migration-tests build/nano-uncle-tests build/nano-staking-tests build/nano-miner-tests build/nano-block-auth-tests
+	./build/nano-rpc-transaction-fee-tests
+	./build/nano-json-serialization-tests
 	./build/nano-finality-tests
 	./build/nano-tests
 	./build/nano-chain-tests
