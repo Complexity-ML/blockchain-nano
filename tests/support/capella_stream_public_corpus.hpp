@@ -1,5 +1,6 @@
 #pragma once
 #include "capella_stream_signed_fixture.hpp"
+#include "../../src/consensus_execution_snapshot_json.hpp"
 #include <iomanip>
 #include <sstream>
 #include <utility>
@@ -127,7 +128,7 @@ inline Json export_public_corpus(PublicCorpusMode mode,const fs::path& root){
  Json records=Json::array(),execution=Json::array();std::vector<const CheckpointArchiveEntry*> ordered;
  for(const auto& [_,entry]:value.archives)ordered.push_back(&entry);std::sort(ordered.begin(),ordered.end(),[](auto a,auto b){return a->slot<b->slot;});
  for(const auto* entry:ordered){checkpoint();records.push_back(d::archive(*entry));}
- for(const auto& [id,expected]:value.execution){checkpoint();execution.push_back(Json{{"root",d::root_text(id)},{"block",expected.first.to_json(true)},{"stateRoot",hex(expected.second)}});}
+ for(const auto& [id,expected]:value.execution){checkpoint();execution.push_back(Json{{"root",d::root_text(id)},{"block",snapshot_detail::execution_block_json(expected.first)},{"stateRoot",hex(expected.second)}});}
  const Json statistics{{"scope","producer-generation-only"},{"fixtureBlsSignatures",test_signatures-signatures_before},{"peakGeneratorRecords",uint64_t(value.peak_generator_records)},{"peakGeneratorStateSszBytes",uint64_t(value.peak_generator_state_bytes)},{"generatorPrunes",value.generator_prunes},{"archiveBytes",value.archive_bytes}};
  Json body{{"format",public_corpus_body_format},{"mode",d::mode_name(mode)},{"signedDescendants",d::mode_count(mode)},{"sourceInputs",d::fixed_inputs()},{"binding",d::binding(value.f)},
   {"head",d::header(value.head)},{"finalized",d::checkpoint_json(value.finalized)},{"archives",std::move(records)},{"execution",std::move(execution)},
@@ -158,7 +159,7 @@ inline LoadedFixture load_public_corpus(PublicCorpusPin pin,PublicCorpusMode mod
  for(const auto& row:body.at("archives")){checkpoint();auto entry=d::archive(row,raw_bytes);const auto id=test_root(entry.root);check(entry.slot>previous_slot&&archives.emplace(id,std::move(entry)).second,"public corpus distinct ordered signed records");if(previous_slot==0)first_root=id;previous_slot=archives.at(id).slot;}
  for(const auto& row:body.at("execution")){
   checkpoint();d::fields(row,{"root","block","stateRoot"});const auto id=d::root(row.at("root"));const auto state=d::root(row.at("stateRoot"));auto block=Block::from_json(row.at("block"));
-  check(block.to_json(true)==row.at("block")&&block.header.state_root==Bytes(state.begin(),state.end())&&execution.emplace(id,std::make_pair(std::move(block),Bytes(state.begin(),state.end()))).second,"public corpus canonical independent execution oracle");
+  check(snapshot_detail::execution_block_json(block)==row.at("block")&&block.header.state_root==Bytes(state.begin(),state.end())&&execution.emplace(id,std::make_pair(std::move(block),Bytes(state.begin(),state.end()))).second,"public corpus canonical independent execution oracle");
  }
  const auto head=d::header(body.at("head"));const auto finalized=d::checkpoint_value(body.at("finalized"));const auto head_id=consensus_beacon_header_root(head);
  check(archives.contains(head_id)&&archives.at(head_id).slot==head.slot&&head.slot==previous_slot,"public corpus head is the complete signed tip");

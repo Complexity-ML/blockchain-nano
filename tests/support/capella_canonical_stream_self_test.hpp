@@ -45,7 +45,7 @@ inline int fresh_stream_self_test(bool generate_fixtures=false){
     d::write_new(root,directory.value,"corpus.json",body_bytes);d::write_new(root,directory.value,"manifest.json",manifest_bytes);directory.close();
     const auto signatures_before=f::test_signatures;bool refused=false;
     try{auto ignored=f::load_public_corpus({root/"manifest.json",d::digest(manifest_bytes),manifest_bytes.size()},f::PublicCorpusMode::Complete);(void)ignored;}
-    catch(const std::runtime_error& e){refused=std::string(e.what())=="public corpus distinct same-slot sibling";}
+    catch(const std::runtime_error& e){refused=std::string(e.what())=="public corpus distinct same-slot sibling";if(!refused)std::cerr<<"unexpected repinned corpus refusal: "<<e.what()<<std::endl;}
     f::check(refused&&f::test_signatures==signatures_before,"repinned sibling anchor must refuse before bootstrap or existing-record admission");++corpus_input_refusals;
    }
    end_phase();std::cout<<Json{{"scenario","pinned-corpus-input-refusals"},{"passed",true},{"expectedRefusals",corpus_input_refusals},{"productionQualified",false}}.dump()<<'\n';
