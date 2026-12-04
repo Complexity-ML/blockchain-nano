@@ -3,5 +3,9 @@
   "rpc_port": 8545,
   "p2p_host": "127.0.0.1",
   "p2p_port": 30303,
-  "bootnodes": []
+  "bootnodes": [],
+  "bft": {
+    "key_env": "VALIDATOR_KEY",
+    "journal": "data/node-bft-signing"
+  }
 }

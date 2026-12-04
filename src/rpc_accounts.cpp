@@ -17,7 +17,7 @@ void Rpc::load_wallets(const Json& config,const std::string& bind){
  }
  std::unique_ptr<BftReactor> bft;
  if(config.contains("bft")){
-  const auto& b=config.at("bft");auto variable=b.at("key_env").get<std::string>();const char* key=std::getenv(variable.c_str());
+  const auto& b=config.at("bft");if(!b.is_object()||b.size()!=2||!b.contains("key_env")||!b.contains("journal")||!b.at("key_env").is_string()||b.at("key_env").get<std::string>().empty()||!b.at("journal").is_string()||b.at("journal").get<std::string>().empty())throw std::invalid_argument("BFT requires key_env and a nonempty persistent journal path");auto variable=b.at("key_env").get<std::string>();const char* key=std::getenv(variable.c_str());
   if(!key)throw std::invalid_argument("BFT key environment variable is missing");
   bft=std::make_unique<BftReactor>(chain_,b.at("journal").get<std::string>(),unhex(key));
  }

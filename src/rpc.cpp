@@ -424,6 +424,7 @@ Json Rpc::dispatch(const std::string& method,const Json& p,const Estimate& estim
  }
  if(method=="nno_startValidating"||method=="nno_stopValidating"){
   arity(p,0,0);
+  if(chain_.genesis().bft_version)throw RpcError(-32000,"BFT validation is controlled by the durable reactor; use the BFT node or validator runtime");
   if(!wallets_.get_wallet(coinbase_))throw RpcError(-32000,"Configured coinbase wallet must be unlocked");
   if(method=="nno_stopValidating"){validating_=false;return true;}
   if(chain_.genesis().consensus!="pos")throw RpcError(-32000,"Validation requires Proof of Stake");
@@ -480,7 +481,7 @@ Json Rpc::dispatch(const std::string& method,const Json& p,const Estimate& estim
   arity(p,0,0);auto status=network_status();return Json{{"rpcNodes",Json::array()},{"bootnodes",status["bootnodes"]},{"connectedPeers",status["peers"]},{"totalPeers",status["peerCount"]}};
  }
  if(method=="nno_getNetworkInfo"){
-  arity(p,0,0);auto status=network_status();auto tip=chain_.tip();return Json{{"network",{{"name","Nano"},{"chainId",u64(chain_.genesis().chain_id)},{"consensus",chain_.genesis().consensus},{"stakingContract",chain_.genesis().staking_contract.empty()?Json(nullptr):Json(chain_.genesis().staking_contract)}}},{"node",{{"version","0.1.0"},{"validating",validating_},{"validationError",validator_error_.empty()?Json(nullptr):Json(validator_error_)},{"peerId",status["peerId"]},{"listenAddresses",status["addresses"]},{"listening",status["listening"]}}},{"chain",{{"blockNumber",u64(tip.header.number)},{"latestBlockHash",hex(tip.header.hash())},{"gasLimit",u64(tip.header.gas_limit)}}},{"peers",{{"count",status["peerCount"]},{"maxPeers",50},{"connected",status["peers"]}}}};
+  arity(p,0,0);auto status=network_status();auto tip=chain_.tip();return Json{{"network",{{"name","Nano"},{"chainId",u64(chain_.genesis().chain_id)},{"consensus",chain_.genesis().consensus},{"bftVersion",chain_.genesis().bft_version},{"stakingContract",chain_.genesis().staking_contract.empty()?Json(nullptr):Json(chain_.genesis().staking_contract)}}},{"node",{{"version","0.1.0"},{"validating",validating_},{"validationError",validator_error_.empty()?Json(nullptr):Json(validator_error_)},{"peerId",status["peerId"]},{"listenAddresses",status["addresses"]},{"listening",status["listening"]}}},{"chain",{{"blockNumber",u64(tip.header.number)},{"latestBlockHash",hex(tip.header.hash())},{"gasLimit",u64(tip.header.gas_limit)}}},{"peers",{{"count",status["peerCount"]},{"maxPeers",50},{"connected",status["peers"]}}}};
  }
  if(method=="nano_networkStatus"){
   arity(p,0,0);auto tip=chain_.tip();return Json{{"capellaIpc",bool(capella_)},{"bellatrixIpc",bool(bellatrix_)},{"altairIpc",bool(altair_)},{"chain_id",u64(chain_.genesis().chain_id)},{"network_id",u64(chain_.genesis().chain_id)},{"best_block",u64(tip.header.number)},{"best_hash",hex(tip.header.hash())},{"genesis_hash",hex(chain_.genesis().block.header.hash())},{"cursor",chain_.event_cursor()},{"gossip_epoch",chain_.event_epoch()},{"version","nano/1.0.0"}};
@@ -597,7 +598,7 @@ Json Rpc::dispatch(const std::string& method,const Json& p,const Estimate& estim
  if(method=="validator_getBlockTemplate"){
   arity(p,1,1);auto coinbase=address(p[0].get<std::string>());auto now=Int(std::to_string(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count()));auto timestamp=std::max(now,Int(chain_.tip().header.timestamp+chain_.genesis().minimum_block_interval));
   if(timestamp>now+chain_.genesis().maximum_future_drift)throw RpcError(-32000,"Next permitted timestamp is too far in the future");
-  auto candidate=chain_.block_template(coinbase,timestamp);auto result=candidate.to_json(true);result["blockNumber"]=quantity(candidate.header.number);result["coinbase"]=candidate.header.coinbase;result["posSignatureVersion"]=chain_.genesis().pos_signature_version;result["genesisHash"]=hex(chain_.genesis().block.header.hash());return result;
+  auto candidate=chain_.block_template(coinbase,timestamp);auto result=candidate.to_json(true);result["blockNumber"]=quantity(candidate.header.number);result["coinbase"]=candidate.header.coinbase;result["posSignatureVersion"]=chain_.genesis().pos_signature_version;result["bftVersion"]=chain_.genesis().bft_version;result["genesisHash"]=hex(chain_.genesis().block.header.hash());return result;
  }
  if(method=="validator_submitBlock"){
   arity(p,1,1);

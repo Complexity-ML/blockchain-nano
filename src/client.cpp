@@ -71,6 +71,7 @@ static Json validate_cycle(RpcClient& client,const std::string& validator,const 
  auto addr=address(validator);auto status=client.call("validator_getSyncStatus");if(status.value("syncing",true)||!status.value("ready",false))return {{"success",false},{"skipped",true},{"reason","Node is not ready"}};
  auto selected=client.call("validator_isSelected",{addr});if(!selected.value("selected",false))return {{"success",false},{"skipped",true},{"reason","Validator not selected"}};
  auto block=client.call("validator_getBlockTemplate",{addr});
+ if(block.value("bftVersion",Json(0))!=0)throw std::runtime_error("BFT proposal requires the durable BFT validator runtime");
  auto version=block.value("posSignatureVersion",Json(0));
  if(!version.is_number_integer()||(version!=0&&version!=1))throw std::runtime_error("unsupported PoS signature version");
  if(version==1){
@@ -152,6 +153,47 @@ Json validator_environment(const Json& config){
  }
  return resolved;
 }
+// The standalone validator uses the same durable reactor as a signing node.
+static int run_bft_validator(RpcClient& client,const Json& config,const Bytes& key,const Genesis& genesis,bool once){
+ if(config.contains("bft_version")&&(!config.at("bft_version").is_number_integer()||config.at("bft_version")!=1))throw std::invalid_argument("unsupported BFT validator version");
+ if(!config.contains("chain_id")||!config.contains("genesis_hash")||genesis.chain_id!=quantity(config.at("chain_id"))||genesis.block.header.hash()!=unhex(config.at("genesis_hash")))throw std::invalid_argument("BFT validator local genesis identity mismatch");
+ const auto database=config.at("verification_db").get<std::string>(),journal=config.at("signing_db").get<std::string>();
+ if(database.empty()||journal.empty()||std::filesystem::weakly_canonical(database)==std::filesystem::weakly_canonical(journal))throw std::invalid_argument("BFT verification and signing databases must be distinct nonempty paths");
+ const auto poll=config.value("poll_interval_ms",200);if(poll<10||poll>5000)throw std::invalid_argument("BFT poll_interval_ms must be 10 to 5000");
+ Blockchain chain(database,genesis);chain.audit();BftReactor reactor(chain,journal,key);Rpc local(chain);
+ auto dispatch=[&](const std::string& method,Json params){auto reply=local.handle({{"jsonrpc","2.0"},{"id",1},{"method",method},{"params",params}});if(reply.contains("error"))throw std::runtime_error(reply.at("error").dump());return reply.at("result");};
+ auto synchronize=[&](){
+  for(unsigned imported=0;imported<128;){
+   const auto before=chain.tip().header.number;const auto remote=quantity(client.call("eth_blockNumber"));if(before>=remote)return true;
+   const auto page=client.call("nano_networkBlocks",Json::array({quantity(before)}));const auto& blocks=page.at("blocks");if(!blocks.is_array()||blocks.empty()||blocks.size()>50)throw std::runtime_error("invalid BFT synchronization page");
+   for(const auto& block:blocks){if(imported>=128)return false;if(quantity(block.at("number"))!=chain.tip().header.number+1)throw std::runtime_error("noncontiguous BFT synchronization page");auto result=dispatch("validator_submitBlock",Json::array({block}));if(!result.value("success",false))throw std::runtime_error("BFT certified import refused: "+result.dump());++imported;}
+  }return false;
+ };
+ std::string inventory_epoch,inventory_after;uint64_t inventory_cursor=0;bool inventory_snapshot=true;
+ auto cycle=[&](){
+  if(!synchronize())return Json{{"success",false},{"skipped",true},{"reason","Local certified history is synchronizing"}};
+  auto page=client.call("nano_gossipPage",Json::array({quantity(Int(std::to_string(inventory_cursor))),inventory_epoch,inventory_after,inventory_snapshot}));
+  const auto& pending=page.at("transactions");if(!pending.is_array()||pending.size()>50)throw std::runtime_error("invalid BFT transaction inventory");
+  for(const auto& raw:pending){if(!raw.is_string()||raw.get_ref<const std::string&>().size()>2*1024*1024+2)throw std::runtime_error("invalid BFT pending transaction size");chain.submit(SignedTransaction::decode(unhex(raw)));}
+  inventory_epoch=page.at("epoch").get<std::string>();inventory_cursor=page.at("cursor").get<uint64_t>();if(inventory_epoch.size()>34)throw std::runtime_error("invalid BFT inventory epoch");
+  if(page.at("mode")=="inventory"&&!page.at("next").is_null()){inventory_after=page.at("next").get<std::string>();if(inventory_after.size()!=66||hex(unhex(inventory_after))!=inventory_after)throw std::runtime_error("invalid BFT inventory cursor");inventory_snapshot=true;}
+  else{inventory_after.clear();inventory_snapshot=false;}
+  const auto before=chain.tip().header.number;auto now=std::chrono::steady_clock::now();Int wall(std::to_string(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count()));reactor.tick(now,wall);
+  auto outbound=reactor.snapshot();auto incoming=client.call("nano_bftExchange",outbound.is_null()?Json::array():Json::array({outbound}));
+  if(incoming.is_object()&&incoming.value("height",Json())==Json(quantity(Int(chain.tip().header.number+1)))){
+   try{reactor.receive(incoming,now,wall);}catch(const std::invalid_argument& error){if(std::string(error.what())!="reactor round mismatch"&&std::string(error.what())!="reactor height mismatch")throw;}
+  }
+  if(!synchronize())return Json{{"success",false},{"skipped",true},{"reason","Local certified history is synchronizing"}};
+  reactor.tick(std::chrono::steady_clock::now(),wall);
+  const auto remote=quantity(client.call("eth_blockNumber"));
+  if(chain.tip().header.number>remote){const auto page=dispatch("nano_networkBlocks",Json::array({quantity(remote)}));for(const auto& block:page.at("blocks")){auto result=client.call("validator_submitBlock",Json::array({block}));if(!result.value("success",false))throw std::runtime_error("Remote BFT certificate refused: "+result.dump());}}
+  const bool committed=chain.tip().header.number>before;return Json{{"success",committed},{"skipped",!committed},{"consensus","bft"},{"bftVersion",1},{"blockNumber",quantity(chain.tip().header.number)},{"blockHash",hex(chain.tip().header.hash())},{"quorumFinalized",committed}};
+ };
+ if(once){auto result=cycle();std::cout<<result.dump(2)<<"\n";return 0;}
+ validator_stopped=0;auto old_int=std::signal(SIGINT,stop_validator);auto old_term=std::signal(SIGTERM,stop_validator);
+ while(!validator_stopped){try{std::cout<<cycle().dump()<<std::endl;}catch(const std::exception& e){std::cerr<<"BFT validator: "<<e.what()<<std::endl;}for(int elapsed=0;elapsed<poll&&!validator_stopped;elapsed+=10)std::this_thread::sleep_for(std::chrono::milliseconds(std::min(10,poll-elapsed)));}
+ std::signal(SIGINT,old_int);std::signal(SIGTERM,old_term);return 0;
+}
 int run_validator(const Json& input,bool once){
  auto config=validator_environment(input);
  auto raw_key=config.value("validator_key",std::string());if(raw_key.empty()){const char* env=std::getenv("VALIDATOR_KEY");if(env)raw_key=env;}auto key=unhex(raw_key);auto addr=public_address(public_key(key));
@@ -184,6 +226,11 @@ int run_validator(const Json& input,bool once){
    }
    if(!confirmed)throw std::runtime_error("validator registration pending; receipt timeout for "+hash);
   }
+ }
+ if(config.contains("genesis_file")){
+  std::ifstream input(config.at("genesis_file").get<std::string>());if(!input)throw std::invalid_argument("cannot open validator genesis_file");Json document;input>>document;auto local=Genesis::from_json(document);
+  if(local.bft_version)return run_bft_validator(client,config,key,local,once);
+  if(config.contains("bft_version"))throw std::invalid_argument("configured BFT validator requires BFT genesis");
  }
  Wallet block_signer(key);
  ValidatorStats stats(addr);
