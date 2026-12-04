@@ -168,7 +168,7 @@ bool Blockchain::restore(const Int& number,const Bytes& expected_hash){
  std::lock_guard lock(mutex_);auto block=store_.block_by_number(number);if(!block||block->header.hash()!=expected_hash)return false;
  auto state=store_.state_at(number);if(!state)throw std::runtime_error("snapshot state unavailable");
  auto registry=pos_;if(genesis_.consensus=="pos"){auto saved=store_.consensus_at(number);if(!saved)throw std::runtime_error("snapshot validator registry unavailable");registry=ProofOfStake::from_json(*saved);}
- audited_certified_tip_.reset();store_.rewind(number);state_=std::move(*state);tip_=std::move(*block);pos_=std::move(registry);pool_.clear();events_.clear();emit("reset",nullptr);return true;
+ audited_certified_tip_.reset();audited_journal_.reset();store_.rewind(number);state_=std::move(*state);tip_=std::move(*block);pos_=std::move(registry);pool_.clear();events_.clear();emit("reset",nullptr);return true;
 }
 Block Blockchain::tip()const{std::lock_guard lock(mutex_);require_execution_ready_locked();return tip_;}
 Header Blockchain::tip_header()const{std::lock_guard lock(mutex_);require_execution_ready_locked();return tip_.header;}
@@ -338,13 +338,22 @@ void Blockchain::recover_voting_progress(ChainStore& journal,const std::string& 
  // Reopened or otherwise unverified prefixes require a complete audit. Within
  // this process only verified, durably committed certificates extend that proof.
  if(!audited_certified_tip_||*audited_certified_tip_!=tip_.header.hash()){
-  audited_certified_tip_.reset();auto verified=audit_locked();
+  audited_certified_tip_.reset();audited_journal_.reset();auto verified=audit_locked();
   if(quantity(verified.at("certifiedBlocks"))!=tip_.header.number)throw std::runtime_error("voting recovery requires fully certified canonical history");
   audited_certified_tip_=tip_.header.hash();
  }
- // Keep validating the journal's entire certificate sequence: its provenance is
- // independent of the in-memory canonical-chain proof.
- for(Int height=1;height<=tip_.header.number;++height){
+ // The journal's provenance is independent of the canonical-chain proof. A
+ // journal never audited in this process (reopen, other signer, other store,
+ // rewind) is checked from height one. Otherwise only the heights committed
+ // since the last recovery are checked, after confirming the audited prefix
+ // still ends on the same canonical block.
+ Int start=1;
+ if(audited_journal_&&audited_journal_->journal==&journal&&audited_journal_->signer==address(signer)&&Int(std::to_string(audited_journal_->height))<=tip_.header.number){
+  auto anchor=store_.block_by_number(Int(std::to_string(audited_journal_->height)));
+  if(anchor&&anchor->header.hash()==audited_journal_->block_hash&&position&&position->height>audited_journal_->height)start=Int(std::to_string(audited_journal_->height+1));
+ }
+ audited_journal_.reset();
+ for(Int height=start;height<=tip_.header.number;++height){
   auto block=store_.block_by_number(height);auto certificate=store_.certificate_at(height);
   if(!block||!certificate)throw std::runtime_error("missing certified recovery block");
   journal.advance_voting_height(signer,u64(height),certificate->round,block->header.hash(),certificate->votes,certificate->validators,certificate->next_validators,genesis_.chain_id,genesis_.block.header.hash());
@@ -352,6 +361,7 @@ void Blockchain::recover_voting_progress(ChainStore& journal,const std::string& 
  position=journal.voting_position(signer,genesis_.chain_id,genesis_.block.header.hash());
  if(position&&(position->height!=target||position->validator_set_hash!=voting_set_hash(members)))throw std::runtime_error("recovered voting position differs from canonical state");
  if(!position&&target!=1)throw std::runtime_error("missing recovered voting position");
+ if(tip_.header.number>0)audited_journal_=JournalAudit{&journal,address(signer),u64(tip_.header.number),tip_.header.hash()};
 }
 std::optional<FinalityVote> Blockchain::resume_consensus_vote(ChainStore& journal,const Bytes& key,const Int& now)const{
  std::lock_guard guard(mutex_);auto signer=public_address(public_key(key));auto members=voting_set(pos_);auto genesis_hash=genesis_.block.header.hash();
