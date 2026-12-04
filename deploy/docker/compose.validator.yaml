@@ -1,0 +1,10 @@
+# Validator overlay: docker compose -f compose.yaml -f deploy/docker/compose.validator.yaml up -d
+# NANO_VALIDATOR_ENV_FILE must point outside the repository to a file containing
+# NANO_VALIDATOR_KEY=<hex private key>. Never commit it. The node's own data
+# volume holds a distinct P2P identity and the persistent BFT journal.
+services:
+  nano:
+    env_file:
+      - "${NANO_VALIDATOR_ENV_FILE:?set NANO_VALIDATOR_ENV_FILE to a key file outside the repository}"
+    volumes:
+      - ./deploy/docker/validator.json:/etc/nano/node.json:ro
