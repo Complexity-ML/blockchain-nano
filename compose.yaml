@@ -21,7 +21,7 @@ services:
     volumes:
       - nano-data:/var/lib/nano
       - ./deploy/docker/node.json:/etc/nano/node.json:ro
-      - ./genesis/testnet.json:/etc/nano/genesis.json:ro
+      - ./genesis/${NANO_NETWORK:-mainnet}.json:/etc/nano/genesis.json:ro
     tmpfs:
       - /tmp:size=64m,mode=1777
     command: [run, /etc/nano/genesis.json, /var/lib/nano/chain, /etc/nano/node.json]

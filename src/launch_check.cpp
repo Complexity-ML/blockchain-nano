@@ -25,8 +25,12 @@ int launch_check_command(int argc,char** argv){
  check("peers",peers.value("totalPeers",Json(0)).get<uint64_t>()>0,{{"peers",peers.value("totalPeers",Json(0))},{"bootnodes",peers.value("bootnodes",Json::array())}});
  if(!check("staking contract configured",!genesis.staking_contract.empty()))return std::cout<<Json{{"ok",false},{"checks",checks}}.dump(2)<<"\n",1;
  const auto target=address(genesis.staking_contract);
- std::optional<uint64_t> nonce;for(uint64_t n=0;n<64&&!nonce;++n)if(address(create_address(genesis.bootstrap_validator,Int(std::to_string(n))))==target)nonce=n;
- check("staking address derives from bootstrap validator",nonce.has_value(),{{"stakingContract",target},{"bootstrapValidator",address(genesis.bootstrap_validator)},{"deploymentNonce",nonce?Json(*nonce):Json(nullptr)}});
+ // The deployer is a genesis account (bootstrap validator or an allocation);
+ // the contract must sit at one of its first CREATE addresses.
+ std::vector<std::string> candidates{genesis.bootstrap_validator};for(const auto& [who,account]:genesis.state.accounts_view())candidates.push_back(who);
+ std::optional<uint64_t> nonce;std::string deployer;
+ for(const auto& who:candidates)for(uint64_t n=0;n<64&&!nonce;++n)if(!who.empty()&&address(create_address(who,Int(std::to_string(n))))==target){nonce=n;deployer=address(who);}
+ check("staking address derives from a genesis account",nonce.has_value(),{{"stakingContract",target},{"deployer",deployer.empty()?Json(nullptr):Json(deployer)},{"deploymentNonce",nonce?Json(*nonce):Json(nullptr)}});
  auto code=client.call("eth_getCode",{target,"latest"}).get<std::string>();
  auto expected=artifact.at("deployedBytecode").get<std::string>();if(expected.rfind("0x",0)!=0)expected="0x"+expected;
  if(!check("staking bytecode matches artifact",unhex(code)==unhex(expected),{{"deployedBytes",unhex(code).size()},{"artifactBytes",unhex(expected).size()}}))

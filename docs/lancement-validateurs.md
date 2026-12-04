@@ -2,11 +2,11 @@
 
 ## 1. Avant le genesis
 - Choisir le genesis (`genesis/mainnet.json` ou `genesis/testnet.json`) et publier son hash. `nano init <genesis> <db-temporaire>` affiche `blockHash`.
-- `stakingContract` doit être l'adresse CREATE du `bootstrapValidator`. Vérifier le nonce avec `nano wallet deployment-address <keyfile> <nonce>`.
+- `stakingContract` doit être l'adresse CREATE d'un compte du genesis : sur mainnet, le Founder au nonce 0, et non la clé de validateur, qui ne détient pas de fonds. Vérifier avec `nano wallet deployment-address <keyfile> <nonce>`.
 - `stakingQueryRules` version 3 : `maxValidators` doit être égal à `NanoStaking.MAX_VALIDATORS`.
 
 ## 2. Démarrage
-1. Le validateur bootstrap démarre seul, puis déploie `contracts/NanoStaking.hex` **entre les blocs 1 et 256**, avec au moins `MIN_STAKE` :
+1. Le validateur bootstrap démarre seul. Le compte déployeur envoie ensuite `contracts/NanoStaking.hex` comme **première transaction**, **entre les blocs 1 et 256**, avec au moins `MIN_STAKE` :
    `nano rpc <URL> deploy <keyfile> contracts/NanoStaking.hex 120 10000`.
    Hors de cette fenêtre, le constructeur refuse.
 2. Vérifier avec `nano launch-check <URL> <genesis.json> contracts/NanoStaking.json`. La commande est en lecture seule. Elle contrôle :
