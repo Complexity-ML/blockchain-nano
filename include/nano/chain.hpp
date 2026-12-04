@@ -38,6 +38,16 @@ class Blockchain {
   std::pair<Header, std::optional<Header>> state_read_headers_locked() const;
   // Process-local proof: unknown on reopen; extended only by verified durable certificates.
   mutable std::optional<Bytes> audited_certified_tip_;
+  // Process-local proof that a voting journal agrees with canonical certificates
+  // up to `height`. Valid only while audited_certified_tip_ still covers that
+  // prefix; reset whenever the canonical audit is invalidated.
+  struct JournalAudit {
+    uint64_t journal = 0;
+    std::string signer;
+    uint64_t height = 0;
+    Bytes block_hash;
+  };
+  mutable std::optional<JournalAudit> audited_journal_;
   Json audit_locked() const;
   BlockCertificate import_certified_locked(const Block& block, uint64_t round,
                                            const std::vector<FinalityVote>& certificate, const Int& now);
@@ -161,6 +171,10 @@ class Blockchain {
              std::chrono::milliseconds timeout = std::chrono::seconds(10));
   const ChainStore& store() const {
     return store_;
+  }
+  // Restore fence for block signatures held in this chain database (only raised).
+  void raise_signing_fence(uint64_t height) {
+    store_.raise_signing_fence(height);
   }
   const Genesis& genesis() const {
     return genesis_;

@@ -842,6 +842,15 @@ Json Rpc::dispatch(const std::string& method, const Json& p, const Estimate& est
       throw RpcError(-32000, "BFT manifest requires further pagination");
     return result;
   }
+  if (method == "nano_doubleVoteEvidence") {
+    arity(p, 0, 0);
+    if (!bft_)
+      return Json::array();
+    Json result = Json::array();
+    for (auto& entry : bft_->double_vote_evidence())
+      result.push_back(std::move(entry));
+    return result;
+  }
   if (method == "nano_bftTransactionFragment") {
     arity(p, 3, 3);
     if (!bft_)

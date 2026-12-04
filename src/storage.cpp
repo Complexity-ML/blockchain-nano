@@ -9,6 +9,10 @@
 #include <rocksdb/env.h>
 #include <rocksdb/file_system.h>
 #include <rocksdb/write_batch.h>
+#include <rocksdb/utilities/checkpoint.h>
+namespace {
+constexpr const char* signing_fence_key = "signing-fence/v1";
+}
 #include <rocksdb/table.h>
 #include <rocksdb/version.h>
 #include <rocksdb/cache.h>
@@ -577,6 +581,8 @@ void ChainStore::reserve_vote_impl(const FinalityVote& vote, const Int& chain_id
     proposal_key = prefix + "proposal/" + height_key(Int(std::to_string(vote.height))) + "/" + hex(*vote.block_hash);
   }
   std::lock_guard guard(mutex_);
+  if (auto fence = get(signing_fence_key); fence && Int(std::to_string(vote.height)) <= quantity(Json(*fence)))
+    throw std::runtime_error("vote signing fenced after restore at height " + *fence);
   if (proposal_data) {
     auto saved = proposal_data_impl(proposal_key);
     if (saved) {
@@ -767,6 +773,73 @@ std::optional<VoteLock> ChainStore::voting_lock(const std::string& validator, co
   std::lock_guard lock(mutex_);
   return voting_lock_impl(prefix);
 }
+namespace {
+std::string evidence_prefix(const Int& chain_id, const Bytes& genesis_hash) {
+  if (chain_id <= 0 || chain_id >= (Int(1) << 256) || genesis_hash.size() != 32)
+    throw std::invalid_argument("invalid evidence domain");
+  return "evidence/v1/" + hex(bytes(chain_id, 32)) + "/" + hex(genesis_hash) + "/";
+}
+} // namespace
+bool ChainStore::record_double_vote(const std::string& validator, uint64_t height, const Json& evidence,
+                                    const Int& chain_id, const Bytes& genesis_hash, size_t limit) {
+  if (!height || !evidence.is_object())
+    throw std::invalid_argument("invalid double-vote evidence record");
+  auto prefix = evidence_prefix(chain_id, genesis_hash);
+  auto key = prefix + "record/" + address(validator) + "/" + height_key(Int(std::to_string(height)));
+  std::lock_guard lock(mutex_);
+  if (get(key))
+    return false;
+  auto count_text = get(prefix + "count");
+  uint64_t count = count_text ? std::stoull(*count_text) : 0;
+  if (count >= limit)
+    return false;
+  rocksdb::WriteBatch batch;
+  batch.Put(key, evidence.dump());
+  batch.Put(prefix + "count", std::to_string(count + 1));
+  require_ok(db_->Write(durable_write(), &batch));
+  return true;
+}
+std::vector<Json> ChainStore::double_vote_evidence(const Int& chain_id, const Bytes& genesis_hash, size_t limit) const {
+  auto prefix = evidence_prefix(chain_id, genesis_hash) + "record/";
+  std::vector<Json> result;
+  std::lock_guard lock(mutex_);
+  std::unique_ptr<rocksdb::Iterator> iterator(db_->NewIterator(rocksdb::ReadOptions()));
+  for (iterator->Seek(prefix);
+       iterator->Valid() && iterator->key().starts_with(rocksdb::Slice(prefix)) && result.size() < limit;
+       iterator->Next())
+    result.push_back(Json::parse(iterator->value().ToString()));
+  require_ok(iterator->status());
+  return result;
+}
+std::optional<uint64_t> ChainStore::signing_fence() const {
+  std::lock_guard lock(mutex_);
+  auto value = get(signing_fence_key);
+  if (!value)
+    return std::nullopt;
+  auto parsed = u64(quantity(Json(*value)));
+  if (!parsed || quantity(Json(*value)) != Int(std::to_string(parsed)) ||
+      *value != quantity(Int(std::to_string(parsed))))
+    throw std::runtime_error("corrupt signing fence");
+  return parsed;
+}
+void ChainStore::raise_signing_fence(uint64_t height) {
+  if (!height)
+    throw std::invalid_argument("signing fence must be positive");
+  auto current = signing_fence();
+  if (current && *current >= height)
+    return;
+  std::lock_guard lock(mutex_);
+  require_ok(db_->Put(durable_write(), signing_fence_key, quantity(Int(std::to_string(height)))));
+}
+void ChainStore::checkpoint_to(const std::filesystem::path& directory) const {
+  if (std::filesystem::exists(directory))
+    throw std::invalid_argument("checkpoint directory already exists");
+  std::lock_guard lock(mutex_);
+  rocksdb::Checkpoint* raw = nullptr;
+  require_ok(rocksdb::Checkpoint::Create(db_, &raw));
+  std::unique_ptr<rocksdb::Checkpoint> checkpoint(raw);
+  require_ok(checkpoint->CreateCheckpoint(directory.string()));
+}
 std::optional<VotingPosition> ChainStore::voting_position(const std::string& validator, const Int& chain_id,
                                                           const Bytes& genesis_hash) const {
   auto lock = voting_lock(validator, chain_id, genesis_hash);
@@ -854,6 +927,8 @@ void ChainStore::reserve_signature(const Int& chain_id, const Bytes& genesis_has
   if (round && (!proposal || bft_proposal_round(*proposal) != *round))
     throw std::invalid_argument("proposal differs from signing round");
   std::lock_guard lock(mutex_);
+  if (auto fence = get(signing_fence_key); fence && height <= quantity(Json(*fence)))
+    throw std::runtime_error("block signing fenced after restore at height " + *fence);
   auto legacy = get(base);
   const auto encoded = hex(digest);
   constexpr auto guard = "nano/bft-round-signing/v1";

@@ -106,6 +106,9 @@ class RoundWait {
     return votes_.quorum(VoteStep::prevote);
   }
   std::optional<VoteQuorum> commit_quorum() const;
+  std::vector<std::pair<FinalityVote, FinalityVote>> equivocations() const {
+    return votes_.equivocations();
+  }
 };
 struct VoteLock {
   uint64_t height = 0;

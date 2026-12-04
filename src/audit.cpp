@@ -4,6 +4,7 @@ namespace nano {
 Json Blockchain::audit() const {
   std::lock_guard lock(mutex_);
   audited_certified_tip_.reset();
+  audited_journal_.reset();
   auto result = audit_locked();
   if (quantity(result.at("certifiedBlocks")) == tip_.header.number)
     audited_certified_tip_ = tip_.header.hash();

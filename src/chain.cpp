@@ -77,12 +77,19 @@ Genesis Genesis::from_json(const Json& data) {
   if (config.contains("stakingQueryRules")) {
     const auto& rules = config.at("stakingQueryRules");
     if (!rules.is_object() || !rules.contains("version") || !rules.at("version").is_number_integer() ||
-        (rules.at("version") != 1 && rules.at("version") != 2) || !g.pos_signature_version ||
-        g.staking_contract.empty())
+        (rules.at("version") != 1 && rules.at("version") != 2 && rules.at("version") != 3) ||
+        !g.pos_signature_version || g.staking_contract.empty())
       throw std::invalid_argument("stakingQueryRules requires supported version and signed staking");
-    if (rules.size() != (rules.at("version") == 1 ? 3 : 4))
+    if (rules.size() != (rules.at("version") == 1 ? 3 : rules.at("version") == 2 ? 4 : 5))
       throw std::invalid_argument("unexpected staking query fields");
-    if (rules.at("version") == 2) {
+    if (rules.at("version") == 3) {
+      if (!rules.contains("maxValidators") || !rules.at("maxValidators").is_number_integer())
+        throw std::invalid_argument("maxValidators must be integer");
+      g.staking_query_limits.max_validators = u64(quantity(rules.at("maxValidators")));
+      if (!g.staking_query_limits.max_validators || g.staking_query_limits.max_validators > 100000)
+        throw std::invalid_argument("maxValidators must be 1 to 100000");
+    }
+    if (rules.at("version") >= 2) {
       if (!rules.contains("pageSize") || !rules.at("pageSize").is_number_integer())
         throw std::invalid_argument("pageSize must be integer");
       g.staking_query_limits.page_size = u64(quantity(rules.at("pageSize")));
@@ -171,11 +178,18 @@ Genesis Genesis::from_json(const Json& data) {
                                     Rlp(Int(std::to_string(g.staking_query_limits.sync_gas))), Rlp(h.extra_data)})
                    .encode());
   }
-  if (g.staking_query_version == 2) {
+  if (g.staking_query_version >= 2) {
     const std::string domain = "Nano/Staking/Pagination";
     h.extra_data =
         keccak(Rlp(std::vector<Rlp>{Rlp(Bytes(domain.begin(), domain.end())),
                                     Rlp(Int(std::to_string(g.staking_query_limits.page_size))), Rlp(h.extra_data)})
+                   .encode());
+  }
+  if (g.staking_query_version == 3) {
+    const std::string domain = "Nano/Staking/RegistryBound";
+    h.extra_data =
+        keccak(Rlp(std::vector<Rlp>{Rlp(Bytes(domain.begin(), domain.end())),
+                                    Rlp(Int(std::to_string(g.staking_query_limits.max_validators))), Rlp(h.extra_data)})
                    .encode());
   }
   if (g.bft_version) {
@@ -371,6 +385,7 @@ bool Blockchain::restore(const Int& number, const Bytes& expected_hash) {
     registry = ProofOfStake::from_json(*saved);
   }
   audited_certified_tip_.reset();
+  audited_journal_.reset();
   store_.rewind(number);
   state_ = std::move(*state);
   tip_ = std::move(*block);
@@ -509,7 +524,9 @@ std::optional<std::string> Blockchain::selected_validator(uint64_t round) const 
     throw std::invalid_argument("round rotation requires BFT mode");
   auto selected = genesis_.pos_signature_version && pos_.bootstrap && pos_.validators().empty()
                       ? std::optional<std::string>(genesis_.bootstrap_validator)
-                      : pos_.select(tip_.header.number, tip_.header.hash(), genesis_.bootstrap_validator);
+                      : (genesis_.bootstrap_validator.empty()
+                             ? pos_.select(tip_.header.number, tip_.header.hash())
+                             : pos_.select(tip_.header.number, tip_.header.hash(), genesis_.bootstrap_validator));
   if (!round || !selected)
     return selected;
   auto members = voting_set(pos_);
@@ -722,14 +739,28 @@ void Blockchain::recover_voting_progress(ChainStore& journal, const std::string&
   // this process only verified, durably committed certificates extend that proof.
   if (!audited_certified_tip_ || *audited_certified_tip_ != tip_.header.hash()) {
     audited_certified_tip_.reset();
+    audited_journal_.reset();
     auto verified = audit_locked();
     if (quantity(verified.at("certifiedBlocks")) != tip_.header.number)
       throw std::runtime_error("voting recovery requires fully certified canonical history");
     audited_certified_tip_ = tip_.header.hash();
   }
-  // Keep validating the journal's entire certificate sequence: its provenance is
-  // independent of the in-memory canonical-chain proof.
-  for (Int height = 1; height <= tip_.header.number; ++height) {
+  // The journal's provenance is independent of the canonical-chain proof. A
+  // journal never audited in this process (reopen, other signer, other store,
+  // rewind) is checked from height one. Otherwise only the heights committed
+  // since the last recovery are checked, after confirming the audited prefix
+  // still ends on the same canonical block.
+  Int start = 1;
+  if (audited_journal_ && audited_journal_->journal == journal.instance_id() &&
+      audited_journal_->signer == address(signer) &&
+      Int(std::to_string(audited_journal_->height)) <= tip_.header.number) {
+    auto anchor = store_.block_by_number(Int(std::to_string(audited_journal_->height)));
+    if (anchor && anchor->header.hash() == audited_journal_->block_hash && position &&
+        position->height > audited_journal_->height)
+      start = Int(std::to_string(audited_journal_->height + 1));
+  }
+  audited_journal_.reset();
+  for (Int height = start; height <= tip_.header.number; ++height) {
     auto block = store_.block_by_number(height);
     auto certificate = store_.certificate_at(height);
     if (!block || !certificate)
@@ -743,6 +774,9 @@ void Blockchain::recover_voting_progress(ChainStore& journal, const std::string&
     throw std::runtime_error("recovered voting position differs from canonical state");
   if (!position && target != 1)
     throw std::runtime_error("missing recovered voting position");
+  if (tip_.header.number > 0)
+    audited_journal_ =
+        JournalAudit{journal.instance_id(), address(signer), u64(tip_.header.number), tip_.header.hash()};
 }
 std::optional<FinalityVote> Blockchain::resume_consensus_vote(ChainStore& journal, const Bytes& key,
                                                               const Int& now) const {
@@ -759,6 +793,9 @@ std::optional<FinalityVote> Blockchain::resume_consensus_vote(ChainStore& journa
   auto height = u64(Int(tip_.header.number + 1));
   if (saved->height < height)
     return std::nullopt;
+  // Re-signing a reserved vote is still a signature: the restore fence applies.
+  if (auto fence = journal.signing_fence(); fence && saved->height <= *fence)
+    throw std::runtime_error("vote signing fenced after restore at height " + std::to_string(*fence));
   auto active = journal.voting_lock(signer, genesis_.chain_id, genesis_hash);
   auto set_hash = voting_set_hash(members);
   if (saved->height != height || saved->validator_set_hash != set_hash || !active || active->height != height ||

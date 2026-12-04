@@ -164,6 +164,7 @@ ForkCheckpointToken Blockchain::commit_beacon_checkpoint_with_blobs(
     events_.swap(events);
     event_sequence_ = sequence;
     audited_certified_tip_.reset();
+    audited_journal_.reset();
   }
   beacon_finalized_ = std::move(next_finalized);
   beacon_ready_ = true;
