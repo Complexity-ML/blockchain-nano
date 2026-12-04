@@ -27,6 +27,12 @@ La restauration :
 - vérifie que la chaîne restaurée est entièrement certifiée ;
 - pose un **verrou de signature** à `hauteur-réseau + 1` dans les deux bases. Le nœud ne vote et ne signe aucun bloc à une hauteur inférieure ou égale, même si son journal restauré est ancien. Une autre copie de la clé a pu signer jusqu'à la première hauteur non certifiée, d'où le `+ 1`.
 
+Les deux bases sont copiées et verrouillées dans des dossiers `*.restoring`, vérifiées, puis publiées : le journal d'abord, la chaîne ensuite. Si la restauration est interrompue :
+- des dossiers `*.restoring` restent sur le disque et une nouvelle tentative les refuse : les inspecter, les supprimer, puis relancer ;
+- si seul le journal a été publié, le nœud qui démarre recopie le verrou du journal dans sa nouvelle base de chaîne. Il ne peut donc pas signer en dessous.
+
+Le verrou s'applique aussi à la re-signature d'un vote déjà réservé dans le journal restauré.
+
 Le nœud restauré se synchronise d'abord. Il ne recommence à signer qu'une fois la chaîne au-delà du verrou. Le verrou ne fait que monter : une restauration ultérieure peut le relever, jamais l'abaisser.
 
 ## Ce qui n'est pas couvert

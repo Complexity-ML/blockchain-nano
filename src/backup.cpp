@@ -74,17 +74,27 @@ int restore_command(int argc,char** argv){
  auto backup_tip=u64(quantity(manifest.at("chain").at("tip")));
  const auto& latest=manifest.at("journal").at("latestVoteHeight");
  if(network_height<backup_tip||(!latest.is_null()&&network_height+1<u64(quantity(latest))))throw std::invalid_argument("network height is below the backup; check the live network before restoring");
+ // Build, fence and verify both databases in staging directories; publish
+ // only complete, fenced copies. The journal is published first: if the
+ // process stops before the chain is published, a node started on these
+ // paths copies the journal fence into its new chain database (BftReactor).
+ auto staging=[](const fs::path& path){auto s=path;s+=".restoring";return s;};
+ const auto chain_stage=staging(chain_path),journal_stage=staging(journal_path);
+ if(fs::exists(chain_stage)||fs::exists(journal_stage))throw std::invalid_argument("an interrupted restore left "+chain_stage.string()+" or "+journal_stage.string()+"; inspect and delete them, then retry");
  for(const auto& path:{chain_path,journal_path})if(path.has_parent_path())fs::create_directories(path.parent_path());
- fs::copy(source/"chain",chain_path,fs::copy_options::recursive);fs::copy(source/"journal",journal_path,fs::copy_options::recursive);
+ fs::copy(source/"chain",chain_stage,fs::copy_options::recursive);fs::copy(source/"journal",journal_stage,fs::copy_options::recursive);
  // Any copy of this key may have signed up to network_height+1 (the first
  // uncertified height). Fence both databases past it: the node must sync
  // beyond that height before it can sign again.
  const uint64_t fence=network_height+1;
- {ChainStore store(chain_path,ChainStore::OpenMode::ReadWriteExisting);store.raise_signing_fence(fence);}
- {ChainStore store(journal_path,ChainStore::OpenMode::ReadWriteExisting);store.raise_signing_fence(fence);}
+ {ChainStore store(chain_stage,ChainStore::OpenMode::ReadWriteExisting);store.raise_signing_fence(fence);}
+ {ChainStore store(journal_stage,ChainStore::OpenMode::ReadWriteExisting);store.raise_signing_fence(fence);}
  Json chain_info,journal_info;auto validator=address(manifest.at("validator").get<std::string>());
- {Blockchain chain(chain_path,genesis,ChainStore::OpenMode::ReadOnly);chain_info=chain_summary(chain);}
- {ChainStore journal(journal_path,ChainStore::OpenMode::ReadOnly);journal_info=journal_summary(journal,validator,genesis);}
+ {Blockchain chain(chain_stage,genesis,ChainStore::OpenMode::ReadOnly);chain_info=chain_summary(chain);}
+ {ChainStore journal(journal_stage,ChainStore::OpenMode::ReadOnly);journal_info=journal_summary(journal,validator,genesis);
+  if(journal.signing_fence()!=fence)throw std::runtime_error("journal fence not durable");}
+ {ChainStore store(chain_stage,ChainStore::OpenMode::ReadOnly);if(store.signing_fence()!=fence)throw std::runtime_error("chain fence not durable");}
+ fs::rename(journal_stage,journal_path);fs::rename(chain_stage,chain_path);
  if(chain_info.at("tipHash")!=manifest.at("chain").at("tipHash"))throw std::runtime_error("restored chain differs from backup");
  std::cout<<Json{{"event","restore-completed"},{"validator",validator},{"chain",chain_info},{"journal",journal_info},{"signingFence",quantity(Int(std::to_string(fence)))},
   {"note","the node will not vote or sign blocks at or below signingFence; sync past it before expecting signatures"}}.dump(2)<<"\n";

@@ -10,6 +10,12 @@ std::chrono::seconds proposal_wait(uint64_t round){return std::chrono::seconds(r
 BftReactor::BftReactor(Blockchain& chain,const std::filesystem::path& journal,Bytes key)
  :chain_(chain),journal_(journal),key_(std::move(key)),signer_(public_address(public_key(key_))){
  if(chain.genesis().bft_version!=1)throw std::invalid_argument("reactor requires BFT genesis version 1");
+ // Votes are fenced in the journal, block signatures in the chain database.
+ // Align both to the higher fence, so a database that lost or never got its
+ // fence (fresh, replaced or partially restored) cannot sign below it.
+ auto chain_fence=chain.store().signing_fence(),journal_fence=journal_.signing_fence();
+ auto fence=std::max(chain_fence.value_or(0),journal_fence.value_or(0));
+ if(fence){chain.raise_signing_fence(fence);journal_.raise_signing_fence(fence);}
 }
 void BftReactor::remember_vote(const FinalityVote& vote){
  auto slot=std::make_pair(static_cast<unsigned>(vote.step),address(vote.validator));
