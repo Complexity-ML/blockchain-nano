@@ -9,6 +9,7 @@
 #include "nano/beacon_journal_cli.hpp"
 #include "nano/backup.hpp"
 #include "nano/economics_audit.hpp"
+#include "nano/launch_check.hpp"
 #include <fstream>
 #include <iostream>
 using namespace nano;
@@ -25,7 +26,7 @@ int main(int argc, char** argv) {
     if (argc < 2 || std::string(argv[1]) == "--help") {
       std::cout
           << "Nano local chain tools\nUsage: nano <init|status|audit|mine|validate|import|serve|run> <genesis.json> <database-directory> [arguments]\n"
-             "  wallet <create|import|address|sign-message|sign-transaction|sign-typed-data> <keyfile> [data]\n  wallet deployment-address <keyfile> [nonce]\n  wallet create-many <new-directory> [count] (default: 10)\n  wallet hd-create <mnemonic-file> [word-count]; wallet hd-derive <keyfile> [index]\n  rpc <URL> <info|nodes|network|balance|send|deploy|receipt|mine> [arguments]\n  rpc <URL> <stake-register|stake-add> <keyfile> <contract> <amountNano>\n  rpc <URL> <stake-exit|stake-withdraw> <keyfile> <contract>\n  rpc <URL> deploy <keyfile> <bytecode-file> [timeout] [valueNano]\n  rpc <URL> report-double-vote <keyfile> <evidence.json> [timeout] (evidence from nano_doubleVoteEvidence)\n  validator <config.json> [--once] (separate client)\n  economics-audit <genesis.json> <database> [from] [to] (read-only supply and staking equations)\n  backup <genesis.json> <chain-db> <journal-db> <validator-address> <new-backup-dir> (node stopped)\n  restore <genesis.json> <backup-dir> <new-chain-db> <new-journal-db> <network-height> (fences signing up to network-height+1)\n  init/status: show canonical chain status\n  mine/validate: <coinbase> <timestamp> [signed-raw-transactions.json]\n"
+             "  wallet <create|import|address|sign-message|sign-transaction|sign-typed-data> <keyfile> [data]\n  wallet deployment-address <keyfile> [nonce]\n  wallet create-many <new-directory> [count] (default: 10)\n  wallet hd-create <mnemonic-file> [word-count]; wallet hd-derive <keyfile> [index]\n  rpc <URL> <info|nodes|network|balance|send|deploy|receipt|mine> [arguments]\n  rpc <URL> <stake-register|stake-add> <keyfile> <contract> <amountNano>\n  rpc <URL> <stake-exit|stake-withdraw> <keyfile> <contract>\n  rpc <URL> deploy <keyfile> <bytecode-file> [timeout] [valueNano]\n  rpc <URL> report-double-vote <keyfile> <evidence.json> [timeout] (evidence from nano_doubleVoteEvidence)\n  validator <config.json> [--once] (separate client)\n  launch-check <URL> <genesis.json> <NanoStaking.json> (read-only launch verification)\n  economics-audit <genesis.json> <database> [from] [to] (read-only supply and staking equations)\n  backup <genesis.json> <chain-db> <journal-db> <validator-address> <new-backup-dir> (node stopped)\n  restore <genesis.json> <backup-dir> <new-chain-db> <new-journal-db> <network-height> (fences signing up to network-height+1)\n  init/status: show canonical chain status\n  mine/validate: <coinbase> <timestamp> [signed-raw-transactions.json]\n"
              "  audit-capella <genesis.json> <existing-database-directory> <audit-request.json> (offline canonical replay)\n"
              "  beacon-journal init <identity.json> <new-database> <new-receipt-directory>\n"
              "  beacon-journal status <identity.json> <database> <expected-commitment.json>\n"
@@ -43,6 +44,8 @@ int main(int argc, char** argv) {
       return restore_command(argc, argv);
     if (command == "economics-audit")
       return economics_audit_command(argc, argv);
+    if (command == "launch-check")
+      return launch_check_command(argc, argv);
     if (command == "audit-capella") {
       if (argc != 5)
         throw std::invalid_argument(
