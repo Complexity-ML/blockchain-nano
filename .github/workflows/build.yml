@@ -24,12 +24,25 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang cmake libssl-dev libicu-dev \
+          sudo apt-get install -y --no-install-recommends clang cmake ccache libssl-dev libicu-dev \
             libboost-dev librocksdb-dev libgmp-dev
+
+      - name: Restore compiler cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-${{ runner.os }}-${{ github.sha }}
+          restore-keys: ccache-${{ runner.os }}-
 
       - name: Build
         # The Makefile defaults to Homebrew paths; system packages live in standard locations here.
-        run: make -j"$(nproc)" CXX=clang++ PREFIX=/usr/local ICU_PREFIX=/usr/local
+        # ccache wraps clang/clang++ through its symlink directory, which also covers the CMake sub-builds.
+        run: |
+          export PATH="/usr/lib/ccache:$PATH" CCACHE_DIR="$HOME/.cache/ccache"
+          ls -l /usr/lib/ccache/clang++
+          ccache --zero-stats
+          make -j"$(nproc)" CXX=clang++ PREFIX=/usr/local ICU_PREFIX=/usr/local
+          ccache --show-stats
 
       - name: Smoke test
         run: |
@@ -77,8 +90,44 @@ jobs:
           print("Network identity verified for", ", ".join(ident["networks"]))
           PY
 
+  changes:
+    name: detect image inputs
+    runs-on: ubuntu-24.04
+    outputs:
+      image: ${{ steps.diff.outputs.image }}
+    steps:
+      - name: Check out
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Decide whether to build the image
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          # Pushes to main and manual runs always build the production image.
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "image=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Pull requests rebuild the image only when its P2P or packaging inputs change.
+          # include/nano/test_hooks.hpp is the only header outside network/ that nano-p2p includes;
+          # add any new one here (check with: grep -rh '#include "\.\./' network).
+          if git diff --name-only "origin/${BASE_REF}...HEAD" | grep -qE \
+            '^(network/|include/nano/test_hooks\.hpp$|cmake/|third_party/|deploy/|Dockerfile$|\.dockerignore$|CMakeLists\.txt$|dependencies\.lock\.json$|\.github/workflows/build\.yml$)'; then
+            echo "image=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "image=false" >> "$GITHUB_OUTPUT"
+            echo "No image inputs changed; skipping the Docker build."
+          fi
+
   image:
     name: docker build (nano + nano-p2p)
+    needs: changes
+    if: needs.changes.outputs.image == 'true'
     runs-on: ubuntu-24.04
     steps:
       - name: Check out
