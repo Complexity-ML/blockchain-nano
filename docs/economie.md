@@ -40,12 +40,13 @@ Pour chaque bloc `n` :
 ```
 offre(n) = offre(n-1) + 2 NANO − baseFee(n) × gasUsed(n)
 solde(NanoStaking) = Σ dépôts + forfeitedStake
-stake de consensus(v) = dépôt(v) dans le contrat, pour tout validateur actif v
+validateurs actifs du registre de consensus = validateurs actifs du contrat (dépôt ≥ MIN_STAKE)
+stake de consensus(v) = dépôt(v) dans le contrat, pour chacun d'eux
 ```
 
 `offre(n)` est la somme de tous les soldes de l'état au bloc `n`.
 
-Vérification : `nano economics-audit <genesis.json> <base-arrêtée> [de] [à]`, en lecture seule. Les blocs dont l'état a été élagué sont comptés dans `skippedWithoutState`.
+Vérification : `nano economics-audit <genesis.json> <base-arrêtée> [de] [à]`, en lecture seule. La commande ne s'applique qu'au profil BFT (`consensus: "pos"`) : en mode beacon il n'y a pas de récompense d'exécution, et en PoW des oncles peuvent être récompensés. Une fois le contrat déployé, un bloc sans registre de consensus enregistré est une violation. Les blocs dont l'état a été élagué sont comptés dans `skippedWithoutState`.
 
 ## 7. Limites connues de ces équations
 - Un `SELFDESTRUCT` vers soi-même, ou un envoi forcé de fonds au contrat (bénéficiaire d'un `SELFDESTRUCT` ou `coinbase`), casserait respectivement la première ou la deuxième égalité. L'audit le signalerait alors comme une violation à examiner.

@@ -26,16 +26,20 @@ Bytes selector(const std::string& signature) {
 }
 } // namespace
 // nano economics-audit <genesis.json> <database> [from] [to]
-// Equations checked for every block n (Paris/Shanghai rules, BFT: no uncles):
+// Equations checked for every block n (Paris/Shanghai rules, consensus "pos" BFT: no uncles):
 //   supply(n) = supply(n-1) + 2 NANO - baseFee(n) * gasUsed(n)
 //   balance(staking) = sum(deposit amounts) + forfeitedStake
-//   node consensus stake of each active validator = its contract deposit
+//   active consensus registry = active contract entries (same addresses, stake = deposit)
 int economics_audit_command(int argc, char** argv) {
   if (argc < 4 || argc > 6)
     throw std::invalid_argument("economics-audit requires genesis.json database [from] [to]");
   auto genesis = Genesis::from_json(load_json(argv[2]));
   if (genesis.evm_revision != EvmRevision::Paris && genesis.evm_revision != EvmRevision::Shanghai)
     throw std::invalid_argument("economics-audit covers the Paris/Shanghai fee rules only");
+  // The equations below are those of the BFT proof-of-stake profile: beacon
+  // chains pay no execution reward and PoW chains may reward uncles.
+  if (genesis.consensus != "pos")
+    throw std::invalid_argument("economics-audit covers the BFT proof-of-stake profile (consensus \"pos\") only");
   Blockchain chain(argv[3], genesis, ChainStore::OpenMode::ReadOnly);
   const auto& store = chain.store();
   Int tip = chain.tip().header.number;
@@ -116,14 +120,26 @@ int economics_audit_command(int argc, char** argv) {
         violation(
             n, "staking balance = deposits + forfeitedStake",
             {{"balance", balance.get_str()}, {"deposits", deposits.get_str()}, {"forfeited", forfeited.get_str()}});
-      if (auto registry = store.consensus_at(n)) {
-        for (const auto& member : ProofOfStake::from_json(*registry).validators()) {
-          auto who = address(member.at("address").get<std::string>());
-          if (!member.value("is_active", false))
-            continue;
-          auto entry = entries.find(who);
-          if (entry == entries.end() || !entry->second.second || entry->second.first != quantity(member.at("stake")))
+      // The registry must mirror the contract exactly (sync_staking_contract):
+      // compare the active sets in both directions.
+      auto registry = store.consensus_at(n);
+      if (!registry)
+        violation(n, "consensus registry stored once the staking contract exists", nullptr);
+      else {
+        std::map<std::string, Int> registered;
+        for (const auto& member : ProofOfStake::from_json(*registry).validators())
+          if (member.value("is_active", false))
+            registered[address(member.at("address").get<std::string>())] = quantity(member.at("stake"));
+        for (const auto& [who, entry] : entries) {
+          bool active = entry.second && entry.first >= ProofOfStake::minimum_stake;
+          auto found = registered.find(who);
+          if (active && (found == registered.end() || found->second != entry.first))
             violation(n, "consensus stake = contract deposit", {{"validator", who}});
+        }
+        for (const auto& [who, stake] : registered) {
+          auto entry = entries.find(who);
+          if (entry == entries.end() || !entry->second.second || entry->second.first < ProofOfStake::minimum_stake)
+            violation(n, "consensus validator is active in the contract", {{"validator", who}});
         }
       }
     }
