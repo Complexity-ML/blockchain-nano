@@ -63,6 +63,12 @@ class Blockchain {
   std::deque<ChainEvent> events_;
   ProofOfStake sync_consensus(const State& state, const Header& header, const ProofOfStake& previous) const;
   VotingSet voting_set(const ProofOfStake& registry) const;
+  // Authenticated set that certifies block `height + 1`: the registry the node
+  // itself stored after `height`, never weights supplied by a peer or RPC.
+  VotingSet voting_set_after_locked(const Int& height) const;
+  bool finality_halted_ = false; // a conflicting certificate was recorded
+  void verify_tip_certificate_locked() const;
+  void record_finality_conflict_locked(const Block& block, uint64_t round, const std::vector<FinalityVote>& votes);
   std::optional<std::string> selected_validator(uint64_t round = 0) const;
   void validate_uncles(const Block& block, const Int& now) const;
   void emit(const std::string& type, Json value);
@@ -115,7 +121,15 @@ class Blockchain {
   bool restore(const Int& number, const Bytes& expected_hash);
   Block tip() const;
   Header tip_header() const;
+  // Beacon: authenticated checkpoint. BFT: the certified tip (instant
+  // finality); throws once a conflicting certificate has been recorded.
   std::optional<Block> finalized_block() const;
+  // Versioned BFT finality proof (genesis, chainId, height, hash, round,
+  // certificate) for a canonical height, by default the finalized tip.
+  Json finality_proof(const std::optional<Int>& height = std::nullopt) const;
+  // Checks a proof against this node's own authenticated parent validator set.
+  Json verify_finality_proof(const Json& proof) const;
+  std::optional<Json> finality_conflict() const;
   struct StateReadContext {
     Header tip;
     std::optional<Header> finalized;
