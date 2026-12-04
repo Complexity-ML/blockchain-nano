@@ -45,9 +45,14 @@ Genesis Genesis::from_json(const Json& data){
  }
  if(config.contains("stakingQueryRules")){
   const auto& rules=config.at("stakingQueryRules");
-  if(!rules.is_object()||!rules.contains("version")||!rules.at("version").is_number_integer()||(rules.at("version")!=1&&rules.at("version")!=2)||!g.pos_signature_version||g.staking_contract.empty())throw std::invalid_argument("stakingQueryRules requires supported version and signed staking");
-  if(rules.size()!=(rules.at("version")==1?3:4))throw std::invalid_argument("unexpected staking query fields");
-  if(rules.at("version")==2){if(!rules.contains("pageSize")||!rules.at("pageSize").is_number_integer())throw std::invalid_argument("pageSize must be integer");g.staking_query_limits.page_size=u64(quantity(rules.at("pageSize")));if(!g.staking_query_limits.page_size)throw std::invalid_argument("pageSize must be positive");}
+  if(!rules.is_object()||!rules.contains("version")||!rules.at("version").is_number_integer()||(rules.at("version")!=1&&rules.at("version")!=2&&rules.at("version")!=3)||!g.pos_signature_version||g.staking_contract.empty())throw std::invalid_argument("stakingQueryRules requires supported version and signed staking");
+  if(rules.size()!=(rules.at("version")==1?3:rules.at("version")==2?4:5))throw std::invalid_argument("unexpected staking query fields");
+  if(rules.at("version")==3){
+   if(!rules.contains("maxValidators")||!rules.at("maxValidators").is_number_integer())throw std::invalid_argument("maxValidators must be integer");
+   g.staking_query_limits.max_validators=u64(quantity(rules.at("maxValidators")));
+   if(!g.staking_query_limits.max_validators||g.staking_query_limits.max_validators>100000)throw std::invalid_argument("maxValidators must be 1 to 100000");
+  }
+  if(rules.at("version")>=2){if(!rules.contains("pageSize")||!rules.at("pageSize").is_number_integer())throw std::invalid_argument("pageSize must be integer");g.staking_query_limits.page_size=u64(quantity(rules.at("pageSize")));if(!g.staking_query_limits.page_size)throw std::invalid_argument("pageSize must be positive");}
   for(const char* field:{"perCallGas","syncGas"})if(!rules.contains(field)||!rules.at(field).is_number_integer())throw std::invalid_argument("staking query gas must be integer");
   g.staking_query_limits.per_call_gas=u64(quantity(rules.at("perCallGas")));g.staking_query_limits.sync_gas=u64(quantity(rules.at("syncGas")));g.staking_query_limits.validate();g.staking_query_version=rules.at("version").get<unsigned>();
  }
@@ -85,7 +90,8 @@ Genesis Genesis::from_json(const Json& data){
  if(g.pos_signature_version){const std::string domain="Nano/PoS/Genesis";h.extra_data=keccak(Rlp(std::vector<Rlp>{Rlp(Bytes(domain.begin(),domain.end())),Rlp(Int(g.pos_signature_version)),Rlp(g.chain_id),Rlp(unhex(g.bootstrap_validator)),Rlp(g.staking_contract.empty()?Bytes():unhex(g.staking_contract)),Rlp(h.extra_data)}).encode());}
  if(g.consensus_rules_version){const std::string domain="Nano/Consensus/Rules";h.extra_data=keccak(Rlp(std::vector<Rlp>{Rlp(Bytes(domain.begin(),domain.end())),Rlp(Int(1)),Rlp(g.minimum_block_interval),Rlp(g.maximum_future_drift),Rlp(g.minimum_gas_limit),Rlp(h.extra_data)}).encode());}
  if(g.staking_query_version){const std::string domain="Nano/Staking/QueryRules";h.extra_data=keccak(Rlp(std::vector<Rlp>{Rlp(Bytes(domain.begin(),domain.end())),Rlp(Int(g.staking_query_version)),Rlp(Int(std::to_string(g.staking_query_limits.per_call_gas))),Rlp(Int(std::to_string(g.staking_query_limits.sync_gas))),Rlp(h.extra_data)}).encode());}
- if(g.staking_query_version==2){const std::string domain="Nano/Staking/Pagination";h.extra_data=keccak(Rlp(std::vector<Rlp>{Rlp(Bytes(domain.begin(),domain.end())),Rlp(Int(std::to_string(g.staking_query_limits.page_size))),Rlp(h.extra_data)}).encode());}
+ if(g.staking_query_version>=2){const std::string domain="Nano/Staking/Pagination";h.extra_data=keccak(Rlp(std::vector<Rlp>{Rlp(Bytes(domain.begin(),domain.end())),Rlp(Int(std::to_string(g.staking_query_limits.page_size))),Rlp(h.extra_data)}).encode());}
+ if(g.staking_query_version==3){const std::string domain="Nano/Staking/RegistryBound";h.extra_data=keccak(Rlp(std::vector<Rlp>{Rlp(Bytes(domain.begin(),domain.end())),Rlp(Int(std::to_string(g.staking_query_limits.max_validators))),Rlp(h.extra_data)}).encode());}
  if(g.bft_version){const std::string domain="Nano/BFT/Rules";h.extra_data=keccak(Rlp(std::vector<Rlp>{Rlp(Bytes(domain.begin(),domain.end())),Rlp(Int(g.bft_version)),Rlp(h.extra_data)}).encode());}
  if(g.evm_revision==EvmRevision::Paris||g.evm_revision==EvmRevision::Shanghai){const std::string domain=g.evm_revision==EvmRevision::Paris?"Nano/EVM/Paris/v1":"Nano/EVM/Shanghai/v1";h.extra_data=keccak(Rlp(std::vector<Rlp>{Rlp(Bytes(domain.begin(),domain.end())),Rlp(h.extra_data)}).encode());}
  h.encode();return g;
