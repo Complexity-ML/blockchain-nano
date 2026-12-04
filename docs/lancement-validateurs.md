@@ -1,6 +1,7 @@
 # Lancer des validateurs réels
 
 ## 1. Avant le genesis
+- Les valeurs de référence (hash de genèse, contrat, ticker NPY, 18 décimales) sont publiées dans `genesis/identity.json` ; voir `identite-reseau.md`.
 - Choisir le genesis (`genesis/mainnet.json` ou `genesis/testnet.json`) et publier son hash. `nano init <genesis> <db-temporaire>` affiche `blockHash`.
 - `stakingContract` doit être l'adresse CREATE d'un compte du genesis : sur mainnet, le Founder au nonce 0, et non la clé de validateur, qui ne détient pas de fonds. Vérifier avec `nano wallet deployment-address <keyfile> <nonce>`.
 - `stakingQueryRules` version 3 : `maxValidators` doit être égal à `NanoStaking.MAX_VALIDATORS`.
