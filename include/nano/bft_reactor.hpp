@@ -1,11 +1,15 @@
 #pragma once
 #include "consensus_round.hpp"
 #include <set>
+#include <tuple>
 namespace nano {
 // Serial reactor. RPC serializes calls; the relay carries only public messages.
 class BftReactor {
  Blockchain& chain_;ChainStore journal_;Bytes key_;std::string signer_;
  std::unique_ptr<ConsensusRound> round_;
+ // Equivocation slots (height, round, step, validator) already handed to the
+ // evidence store by this process; replays of a known conflict do no work.
+ std::set<std::tuple<uint64_t,uint64_t,unsigned,std::string>> recorded_equivocations_;
  Bytes parent_;std::vector<std::string> outbound_;std::set<std::pair<unsigned,std::string>> outbound_slots_;Json previous_=nullptr;std::optional<Block> previous_proposal_;
  void remember_vote(const FinalityVote& vote);
  void ensure_round(ConsensusRound::Clock::time_point now);

@@ -24,6 +24,7 @@ void BftReactor::remember_vote(const FinalityVote& vote){
 void BftReactor::ensure_round(ConsensusRound::Clock::time_point now){
  if(round_&&parent_==chain_.tip().header.hash())return;
  round_.reset();outbound_.clear();outbound_slots_.clear();previous_=nullptr;previous_proposal_.reset();parent_=chain_.tip().header.hash();
+ recorded_equivocations_.clear(); // New height: earlier slots can no longer recur.
  // Registration/removal is derived from certified state. A configured key
  // outside that set is an observer, not a failing or unauthorized voter.
  auto members=chain_.voting_set();
@@ -126,8 +127,11 @@ void BftReactor::record_equivocations(){
  // Bounded by evidence_capacity; a full store keeps older evidence rather than
  // failing consensus. Both votes were verified by the collector.
  for(const auto& [first,second]:round_->equivocations()){
+  auto slot=std::make_tuple(first.height,first.round,static_cast<unsigned>(first.step),address(first.validator));
+  if(recorded_equivocations_.contains(slot))continue;
   auto evidence=double_vote_evidence_json({first,second},chain_.genesis().chain_id,chain_.genesis().block.header.hash());
   journal_.record_double_vote(first.validator,first.height,evidence,chain_.genesis().chain_id,chain_.genesis().block.header.hash(),evidence_capacity);
+  recorded_equivocations_.insert(std::move(slot)); // after durable handling; retried if it threw
  }
 }
 std::vector<Json> BftReactor::double_vote_evidence(size_t limit)const{
