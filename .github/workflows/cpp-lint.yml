@@ -1,0 +1,93 @@
+name: C++ lint
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: cpp-lint-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Keep in step with the clang-format used locally (same major/minor formats identically).
+  CLANG_FORMAT_VERSION: "23.1.5"
+
+jobs:
+  format:
+    name: clang-format
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          # On a same-repository PR, check out the branch itself so fixes can be pushed back.
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+
+      - name: Install clang-format
+        run: pipx install "clang-format==${CLANG_FORMAT_VERSION}" && clang-format --version
+
+      - name: Format automatically (same-repository pull requests)
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          make format CLANG_FORMAT=clang-format
+          if git diff --quiet; then
+            echo "Code already formatted."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Apply clang-format"
+          git push
+          echo "::notice::Formatting fixes were committed to ${HEAD_REF}. Pull before pushing again."
+
+      - name: Check formatting (main, forks, manual runs)
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          if ! make format-check CLANG_FORMAT=clang-format; then
+            echo "::error::Code is not formatted. Run 'make format' and commit the result."
+            exit 1
+          fi
+
+  tidy:
+    name: clang-tidy (changed files)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: List changed C++ sources
+        id: changed
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          files=$(git diff --name-only --diff-filter=d "origin/${BASE_REF}...HEAD" -- 'src/*.cpp' 'src/maintenance/*.cpp' | tr '\n' ' ')
+          echo "files=$files" >> "$GITHUB_OUTPUT"
+          echo "Changed sources: ${files:-none}"
+
+      - name: Install build dependencies
+        if: steps.changed.outputs.files != ''
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang clang-tidy cmake libssl-dev libicu-dev \
+            libboost-dev librocksdb-dev libgmp-dev
+          clang-tidy --version
+
+      - name: Run clang-tidy
+        if: steps.changed.outputs.files != ''
+        # Report-only for now: the existing baseline still has ~600 warnings to triage.
+        # Compilation errors still fail this step.
+        env:
+          FILES: ${{ steps.changed.outputs.files }}
+        run: make tidy CXX=clang++ PREFIX=/usr/local ICU_PREFIX=/usr/local CLANG_TIDY=clang-tidy TIDY_FILES="$FILES" TIDY_JOBS=4
