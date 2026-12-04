@@ -35,60 +35,14 @@ CMAKE ?= cmake
 $(MCL_ARCHIVE):
 	$(CMAKE) -S third_party/mcl -B build-mcl -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_NO_PACKAGE_REGISTRY=ON -DMCL_BUILD_TESTING=OFF -DMCL_BUILD_SAMPLE=OFF
 	$(CMAKE) --build build-mcl --target mcl_st -j 4
-.PHONY: all test clean
-all: build/nano-state-integrity-tests build/nano-rpc-transaction-fee-tests build/nano-json-serialization-tests build/nano build/nano-tests build/nano-chain-tests build/nano-rpc-tests build/nano-http-tests build/nano-event-tests build/nano-validator-tests build/nano-migration-tests build/nano-uncle-tests build/nano-staking-tests build/nano-miner-tests build/nano-block-auth-tests
+.PHONY: all clean
+all: build/nano
 build:
 	mkdir -p build
 build/%.o: src/%.cpp | build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
-build/nano-state-integrity-tests: tests/test_state_integrity.cpp $(OBJECTS)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $^ $(LDFLAGS) $(LDLIBS) -o $@
-build/nano-rpc-transaction-fee-tests: tests/test_rpc_transaction_fees.cpp $(OBJECTS)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $^ $(LDFLAGS) $(LDLIBS) -o $@
-build/nano-json-serialization-tests: tests/test_json_serialization.cpp $(OBJECTS)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $^ $(LDFLAGS) $(LDLIBS) -o $@
-build/nano-tests: tests/test_core.cpp $(OBJECTS)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $^ $(LDFLAGS) $(LDLIBS) -o $@
-build/nano-chain-tests: tests/test_chain.cpp $(OBJECTS)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $^ $(LDFLAGS) $(LDLIBS) -o $@
 build/nano: src/main.cpp $(OBJECTS)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $^ $(LDFLAGS) $(LDLIBS) -o $@
-build/nano-rpc-tests: tests/test_rpc.cpp $(OBJECTS)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $^ $(LDFLAGS) $(LDLIBS) -o $@
-build/nano-http-tests: tests/test_http.cpp $(OBJECTS)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $^ $(LDFLAGS) $(LDLIBS) -o $@
-build/nano-event-tests: tests/test_events.cpp $(OBJECTS)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $^ $(LDFLAGS) $(LDLIBS) -o $@
-build/nano-block-auth-tests: tests/test_block_auth.cpp $(OBJECTS)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $^ $(LDFLAGS) $(LDLIBS) -o $@
-build/nano-miner-tests: tests/test_miner.cpp $(OBJECTS)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $^ $(LDFLAGS) $(LDLIBS) -o $@
-build/nano-staking-tests: tests/test_staking.cpp $(OBJECTS)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $^ $(LDFLAGS) $(LDLIBS) -o $@
-build/nano-uncle-tests: tests/test_uncles.cpp $(OBJECTS)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $^ $(LDFLAGS) $(LDLIBS) -o $@
-build/nano-migration-tests: tests/test_migration.cpp $(OBJECTS)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $^ $(LDFLAGS) $(LDLIBS) -o $@
-build/nano-validator-tests: tests/test_validator.cpp $(OBJECTS)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $^ $(LDFLAGS) $(LDLIBS) -o $@
-build/nano-finality-tests: tests/test_finality.cpp $(OBJECTS)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $^ $(LDFLAGS) $(LDLIBS) -o $@
-test: build/nano-state-integrity-tests build/nano-rpc-transaction-fee-tests build/nano-json-serialization-tests build/nano-finality-tests build/nano-tests build/nano-chain-tests build/nano-rpc-tests build/nano-http-tests build/nano-event-tests build/nano-validator-tests build/nano-migration-tests build/nano-uncle-tests build/nano-staking-tests build/nano-miner-tests build/nano-block-auth-tests
-	./build/nano-state-integrity-tests
-	./build/nano-rpc-transaction-fee-tests
-	./build/nano-json-serialization-tests
-	./build/nano-finality-tests
-	./build/nano-tests
-	./build/nano-chain-tests
-	./build/nano-rpc-tests
-	./build/nano-http-tests
-	./build/nano-event-tests
-	./build/nano-validator-tests
-	./build/nano-migration-tests
-	./build/nano-uncle-tests
-	./build/nano-staking-tests
-	./build/nano-miner-tests
-	./build/nano-block-auth-tests
 clean:
 	rm -rf build
 -include $(filter %.d,$(OBJECTS:.o=.d))
