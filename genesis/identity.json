@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "currency": {
+    "ticker": "NPY",
+    "decimals": 18,
+    "baseUnit": "1 NPY = 10^18 base units; amounts are exact integers"
+  },
+  "engine": {
+    "repository": "https://github.com/Complexity-ML/blockchain-nano",
+    "rpcVersion": "0.1.0",
+    "note": "genesisHash values are computed by `nano init` of this revision and re-checked by CI"
+  },
+  "contracts": {
+    "NanoStaking": {
+      "sourceRepository": "https://github.com/Complexity-ML/nanoSOL",
+      "sourceCommit": "c1f0449222eb41b8f9bd52b606b60fdef0d30d1c",
+      "sourceSha256": "c91093228cf5f62f7f31bb151e8dae4a7d1d3f4ad54c5830236921f83c135ddf",
+      "artifact": "contracts/NanoStaking.json",
+      "artifactSha256": "c7df32a5d57f20ddeb044f50ca0fec55d69b475c88c2c6f1b3839bcceb8297de",
+      "compiler": "0.8.28+commit.7893614a.Darwin.appleclang",
+      "evmVersion": "paris",
+      "deployedCodeHash": "0x226a3e3c35c6dede594907879843aafb0a9cff4707dc6d6846f48822d96fa0ea",
+      "MAX_VALIDATORS": 1000
+    }
+  },
+  "networks": {
+    "mainnet": {
+      "genesisFile": "genesis/mainnet.json",
+      "genesisFileSha256": "fc91d359353ac24abb0b5251d9bcb9a4a1d476367de86151218e9824ab95f476",
+      "chainId": 7770,
+      "chainIdHex": "0x1e5a",
+      "genesisHash": "0x4b5c275917ee2fda83daed2d49f234cf78566620bd73ddfa5429cdf65e815ba1",
+      "consensus": "pos",
+      "bftVersion": 1,
+      "evmFork": "Shanghai",
+      "bootstrapValidator": "0x9cf900AB21c78b73B4bc2b699b38540237b99B05",
+      "stakingContract": {
+        "address": "0x33d07a295784af1048321fa509eb16e4bb0a1b7f",
+        "deployer": "0x311384E7e4803AdBDB1D8ab46b973eeE0f9cF55B",
+        "deploymentNonce": 0,
+        "deploymentBlocks": [
+          1,
+          256
+        ],
+        "maxValidators": 1000
+      },
+      "genesisSupply": {
+        "baseUnits": "100000000000000000000000000",
+        "NPY": "100000000"
+      }
+    },
+    "testnet": {
+      "genesisFile": "genesis/testnet.json",
+      "genesisFileSha256": "a1374dc3591ab788485507109dfcec068d168975bde42b6deafe74a41fe7d12d",
+      "chainId": 77777,
+      "chainIdHex": "0x12fd1",
+      "genesisHash": "0x383ccdae017c2344cf4df6688af7095c6cfa343ed3a2ed2e7b27dd6758a5766a",
+      "consensus": "pos",
+      "bftVersion": 1,
+      "evmFork": "Shanghai",
+      "bootstrapValidator": "0xc5b7Dc74Fe6765554dC970Fea84d33CDeB260376",
+      "stakingContract": {
+        "address": "0xa498202c57a9dc9883201840491615fbe7ca7323",
+        "deployer": "0x42bCf66Ad63B24D2105457701ddce3ec5AcFcf78",
+        "deploymentNonce": 0,
+        "deploymentBlocks": [
+          1,
+          256
+        ],
+        "maxValidators": 1000
+      },
+      "genesisSupply": {
+        "baseUnits": "1100000000000000000000000000",
+        "NPY": "1100000000"
+      }
+    }
+  }
+}

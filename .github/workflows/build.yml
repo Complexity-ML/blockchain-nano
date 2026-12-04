@@ -38,6 +38,45 @@ jobs:
             build/nano init "genesis/${network}.json" "$RUNNER_TEMP/${network}-db"
           done
 
+      - name: Verify published network identity
+        # genesis/identity.json must match what this engine computes and the files it names.
+        run: |
+          for network in mainnet testnet; do
+            build/nano init "genesis/${network}.json" "$RUNNER_TEMP/id-${network}" > "$RUNNER_TEMP/id-${network}.json"
+          done
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import hashlib, json, sys
+          tmp = sys.argv[1]
+          sha = lambda p: hashlib.sha256(open(p, "rb").read()).hexdigest()
+          ident = json.load(open("genesis/identity.json"))
+          manifest = json.load(open("contracts/manifest.json"))
+          staking = next(c for c in manifest["contracts"] if c["name"] == "NanoStaking")
+          contract = ident["contracts"]["NanoStaking"]
+          artifact = json.load(open(contract["artifact"]))
+          errors = []
+          def expect(label, got, want):
+              if got != want:
+                  errors.append(f"{label}: got {got}, identity/manifest says {want}")
+          expect("artifact sha256", sha(contract["artifact"]), contract["artifactSha256"])
+          expect("manifest artifact sha256", staking["artifact_sha256"], contract["artifactSha256"])
+          expect("manifest source sha256", staking["source_sha256"], contract["sourceSha256"])
+          expect("manifest source commit", manifest["source_commit"], contract["sourceCommit"])
+          expect("MAX_VALIDATORS in ABI", any(e.get("name") == "MAX_VALIDATORS" for e in artifact["abi"]), True)
+          for name, net in ident["networks"].items():
+              genesis = json.load(open(net["genesisFile"]))
+              engine = json.load(open(f"{tmp}/id-{name}.json"))
+              expect(f"{name} genesis file sha256", sha(net["genesisFile"]), net["genesisFileSha256"])
+              expect(f"{name} genesis hash (engine)", engine["blockHash"], net["genesisHash"])
+              expect(f"{name} chainId", genesis["config"]["chainId"], net["chainId"])
+              expect(f"{name} staking address", genesis["config"]["stakingContract"], net["stakingContract"]["address"])
+              expect(f"{name} maxValidators", genesis["config"]["stakingQueryRules"]["maxValidators"], contract["MAX_VALIDATORS"])
+          if errors:
+              print("\n".join(errors))
+              print("::error::genesis/identity.json is out of date; regenerate it with this engine.")
+              sys.exit(1)
+          print("Network identity verified for", ", ".join(ident["networks"]))
+          PY
+
   image:
     name: docker build (nano + nano-p2p)
     runs-on: ubuntu-24.04
