@@ -46,3 +46,18 @@ build/nano: src/main.cpp $(OBJECTS)
 clean:
 	rm -rf build
 -include $(filter %.d,$(OBJECTS:.o=.d))
+# ---- C++ lint (clang-format / clang-tidy); third_party/ is never touched ----
+CLANG_FORMAT ?= $(shell command -v clang-format 2>/dev/null || echo /opt/homebrew/opt/llvm/bin/clang-format)
+CLANG_TIDY ?= $(shell command -v clang-tidy 2>/dev/null || echo /opt/homebrew/opt/llvm/bin/clang-tidy)
+LINT_FILES := $(shell find src include network -type f \( -name '*.cpp' -o -name '*.hpp' -o -name '*.h' \))
+# nano-p2p (network/) needs the libp2p tree, so clang-tidy covers the node sources only.
+TIDY_FILES ?= $(SOURCES) $(wildcard src/maintenance/*.cpp)
+TIDY_JOBS ?= 8
+.PHONY: format format-check tidy lint
+format:
+	$(CLANG_FORMAT) -i $(LINT_FILES)
+format-check:
+	$(CLANG_FORMAT) --dry-run -Werror $(LINT_FILES)
+tidy: $(SECP_ARCHIVE) $(CKZG_ARCHIVE) $(MCL_ARCHIVE)
+	printf '%s\n' $(TIDY_FILES) | xargs -P $(TIDY_JOBS) -I{} $(CLANG_TIDY) --quiet {} -- $(CPPFLAGS) -std=c++20
+lint: format-check tidy
