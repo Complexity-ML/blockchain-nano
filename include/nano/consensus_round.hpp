@@ -28,5 +28,7 @@ public:
  const std::optional<Block>& proposal() const {return proposal_;}
  uint64_t round() const {return round_;}
  Progress advance(Clock::time_point now,const Int& wall_time);
+ // Signed conflicting vote pairs observed in this round (first vote, conflict).
+ std::vector<std::pair<FinalityVote,FinalityVote>> equivocations() const {return wait_.equivocations();}
 };
 }

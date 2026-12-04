@@ -1,4 +1,5 @@
 #include "nano/client.hpp"
+#include "nano/slashing_evidence.hpp"
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -30,11 +31,55 @@ Json submit_staking(RpcClient& client,const Wallet& wallet,const std::string& ta
  if(client.call("eth_sendRawTransaction",{hex(signed_tx.raw())})!=hash)throw std::runtime_error("RPC returned unexpected transaction hash");
  return {{"hash",hash},{"from",wallet.address()},{"nonce",quantity(tx.nonce)},{"operation",operation},{"valueWei",value.get_str()}};
 }
+// Submits captured double-vote evidence to the chain staking contract. Any
+// account may report; the contract verifies both signatures, the evidence
+// window and the per-height penalty guard. Skips evidence already penalized
+// or outside the window, then waits for each receipt.
+static int report_double_votes(RpcClient& client,const Wallet& wallet,const std::string& path,uint64_t timeout){
+ std::ifstream file(path);if(!file)throw std::invalid_argument("cannot open evidence file");Json input;file>>input;
+ if(input.is_object())input=Json::array({input});if(!input.is_array()||input.empty()||input.size()>1024)throw std::invalid_argument("evidence file must hold 1 to 1024 records");
+ auto chain_id=quantity(client.call("eth_chainId"));auto genesis=client.call("eth_getBlockByNumber",{"0x0",false});auto genesis_hash=unhex(genesis.at("hash").get<std::string>());
+ auto configured=client.call("nno_getNetworkInfo").at("network").at("stakingContract");if(!configured.is_string())throw std::invalid_argument("chain has no staking contract");
+ auto target=address(configured.get<std::string>());if(unhex(client.call("eth_getCode",{target,"latest"}).get<std::string>()).empty())throw std::invalid_argument("staking contract is not deployed");
+ auto view=[&](const std::string& signature,const Bytes& arguments){auto data=keccak(Bytes(signature.begin(),signature.end()));data.resize(4);data=concat(data,arguments);
+  return integer(unhex(client.call("eth_call",{Json{{"to",target},{"data",hex(data)}},"latest"}).get<std::string>()));};
+ auto window=view("EVIDENCE_BLOCKS()",{});Json results=Json::array();
+ for(const auto& record:input){
+  auto evidence=double_vote_evidence_from_json(record,chain_id,genesis_hash);const auto& vote=evidence.first;
+  Json result={{"validator",address(vote.validator)},{"height",quantity(Int(std::to_string(vote.height)))}};
+  if(view("penalizedHeight(address,uint64)",concat(bytes(integer(unhex(address(vote.validator))),32),bytes(Int(std::to_string(vote.height)),32)))!=0){result["status"]="already-penalized";results.push_back(result);continue;}
+  auto head=quantity(client.call("eth_blockNumber"));if(head>Int(std::to_string(vote.height))+window){result["status"]="expired";results.push_back(result);continue;}
+  Transaction tx;tx.to=target;tx.value=0;tx.chain_id=chain_id;tx.data=encode_double_vote_report(evidence);
+  tx.nonce=quantity(client.call("eth_getTransactionCount",{wallet.address(),"pending"}));tx.gas_price=quantity(client.call("eth_gasPrice"));
+  Json call=tx.to_json();call.erase("gas");call["from"]=wallet.address();tx.gas=quantity(client.call("eth_estimateGas",{call}));
+  auto latest=client.call("eth_getBlockByNumber",{"latest",false});tx.gas=std::min(quantity(latest.at("gasLimit")),Int(tx.gas+25000));
+  auto signed_tx=wallet.sign_transaction(tx);auto hash=hex(signed_tx.hash());
+  if(client.call("eth_sendRawTransaction",{hex(signed_tx.raw())})!=hash)throw std::runtime_error("RPC returned unexpected transaction hash");
+  std::cout<<Json{{"event","double-vote-report-submitted"},{"hash",hash},{"validator",result["validator"]},{"height",result["height"]}}.dump()<<std::endl;
+  result["hash"]=hash;result["status"]="pending";
+  auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(timeout);
+  while(std::chrono::steady_clock::now()<deadline){
+   auto receipt=client.call("eth_getTransactionReceipt",{hash});
+   if(!receipt.is_null()){result["status"]=quantity(receipt.at("status"))==1?"penalized":"reverted";result["blockNumber"]=receipt.at("blockNumber");result["blockHash"]=receipt.at("blockHash");break;}
+   std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  }
+  results.push_back(result);
+ }
+ std::cout<<results.dump(2)<<"\n";
+ for(const auto& result:results)if(result["status"]=="reverted"||result["status"]=="pending")return 1;
+ return 0;
+}
 int rpc_command(int argc,char** argv){
- if(argc<4)throw std::invalid_argument("rpc <URL> <info|nodes|network|balance|send|deploy|receipt|mine> [arguments]");
+ if(argc<4)throw std::invalid_argument("rpc <URL> <info|nodes|network|balance|send|deploy|receipt|mine|report-double-vote> [arguments]");
  std::string command=argv[3];bool send=command=="send",deploy=command=="deploy";
  bool stake_register=command=="stake-register",stake_add=command=="stake-add",stake_withdraw=command=="stake-withdraw",stake_exit=command=="stake-exit";
  bool staking=stake_register||stake_add||stake_withdraw||stake_exit;
+ if(command=="report-double-vote"){
+  if(argc<6||argc>7)throw std::invalid_argument("rpc <URL> report-double-vote <keyfile> <evidence.json> [receipt-timeout]");
+  uint64_t timeout=argc==7?u64(quantity(Json(argv[6]))):120;if(timeout<1||timeout>3600)throw std::invalid_argument("receipt timeout must be 1 to 3600 seconds");
+  const char* secret=std::getenv("NANO_WALLET_PASSWORD");if(!secret||!*secret)throw std::invalid_argument("NANO_WALLET_PASSWORD is required");
+  RpcClient client({argv[2]},std::chrono::seconds(10),1);return report_double_votes(client,Wallet::from_keyfile(argv[4],secret),argv[5],timeout);
+ }
  if((command=="info"||command=="nodes"||command=="network"||command=="mine")?argc!=4:(command=="balance"||command=="receipt")?argc!=5:(send||stake_register||stake_add)?argc!=7:(stake_withdraw||stake_exit)?argc!=6:deploy?(argc<6||argc>8):true)throw std::invalid_argument("invalid RPC command arguments");
  RpcClient client({argv[2]},std::chrono::seconds(10),1);
  if(command=="mine"){std::cout<<client.call("evm_mine").dump()<<"\n";return 0;}

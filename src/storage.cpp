@@ -422,6 +422,26 @@ std::optional<VoteLock> ChainStore::voting_lock(const std::string& validator,con
  auto prefix="voting/v1/"+hex(bytes(chain_id,32))+"/"+hex(genesis_hash)+"/"+address(validator)+"/";
  std::lock_guard lock(mutex_);return voting_lock_impl(prefix);
 }
+namespace {
+std::string evidence_prefix(const Int& chain_id,const Bytes& genesis_hash){
+ if(chain_id<=0||chain_id>=(Int(1)<<256)||genesis_hash.size()!=32)throw std::invalid_argument("invalid evidence domain");
+ return "evidence/v1/"+hex(bytes(chain_id,32))+"/"+hex(genesis_hash)+"/";
+}
+}
+bool ChainStore::record_double_vote(const std::string& validator,uint64_t height,const Json& evidence,const Int& chain_id,const Bytes& genesis_hash,size_t limit){
+ if(!height||!evidence.is_object())throw std::invalid_argument("invalid double-vote evidence record");
+ auto prefix=evidence_prefix(chain_id,genesis_hash);auto key=prefix+"record/"+address(validator)+"/"+height_key(Int(std::to_string(height)));
+ std::lock_guard lock(mutex_);if(get(key))return false;
+ auto count_text=get(prefix+"count");uint64_t count=count_text?std::stoull(*count_text):0;if(count>=limit)return false;
+ rocksdb::WriteBatch batch;batch.Put(key,evidence.dump());batch.Put(prefix+"count",std::to_string(count+1));
+ require_ok(db_->Write(durable_write(),&batch));return true;
+}
+std::vector<Json> ChainStore::double_vote_evidence(const Int& chain_id,const Bytes& genesis_hash,size_t limit)const{
+ auto prefix=evidence_prefix(chain_id,genesis_hash)+"record/";std::vector<Json> result;
+ std::lock_guard lock(mutex_);std::unique_ptr<rocksdb::Iterator> iterator(db_->NewIterator(rocksdb::ReadOptions()));
+ for(iterator->Seek(prefix);iterator->Valid()&&iterator->key().starts_with(rocksdb::Slice(prefix))&&result.size()<limit;iterator->Next())result.push_back(Json::parse(iterator->value().ToString()));
+ require_ok(iterator->status());return result;
+}
 std::optional<VotingPosition> ChainStore::voting_position(const std::string& validator,const Int& chain_id,const Bytes& genesis_hash)const{
  auto lock=voting_lock(validator,chain_id,genesis_hash);
  if(!lock)return std::nullopt;return VotingPosition{lock->height,lock->validator_set_hash};
