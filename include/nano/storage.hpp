@@ -3,6 +3,7 @@
 #include "finality.hpp"
 #include <filesystem>
 #include <mutex>
+#include <atomic>
 #include <functional>
 namespace rocksdb { class DB; class WriteBatch; }
 namespace nano {
@@ -31,6 +32,8 @@ struct CheckpointDepositLocatorRecord {
 struct SerializedExecutionState {bool canonical=false;std::optional<std::string> encoded;};
 struct ForkCheckpointRecord {ForkCheckpointToken token;std::string snapshot;};
 class ChainStore {
+ static inline std::atomic<uint64_t> next_instance_id_{1};
+ const uint64_t instance_id_=next_instance_id_.fetch_add(1,std::memory_order_relaxed);
  friend class BeaconSigningJournal;
  friend class AltairDurableReactor;
  friend class BellatrixDurableReactor;
@@ -69,6 +72,9 @@ public:
  // ReadOnly: offline inspection, no creation, migration, WAL flush or writes.
  // ReadWriteExisting: exclusive maintenance open, no creation or initialization.
  explicit ChainStore(const std::filesystem::path& path,OpenMode mode=OpenMode::ReadWrite);
+ // Unique for the process lifetime and never reused, unlike the object's
+ // address: a reopened or replacement store always gets a new value.
+ uint64_t instance_id() const {return instance_id_;}
  ~ChainStore();
  // Authoritative opened database locator; read-only, no layout or DB mutation.
  std::filesystem::path directory() const;
