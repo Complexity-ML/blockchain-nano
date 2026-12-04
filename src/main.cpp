@@ -27,6 +27,7 @@ int main(int argc, char** argv) {
       std::cout
           << "Nano local chain tools\nUsage: nano <init|status|audit|mine|validate|import|serve|run> <genesis.json> <database-directory> [arguments]\n"
              "  wallet <create|import|address|sign-message|sign-transaction|sign-typed-data> <keyfile> [data]\n  wallet deployment-address <keyfile> [nonce]\n  wallet create-many <new-directory> [count] (default: 10)\n  wallet hd-create <mnemonic-file> [word-count]; wallet hd-derive <keyfile> [index]\n  rpc <URL> <info|nodes|network|balance|send|deploy|receipt|mine> [arguments]\n  rpc <URL> <stake-register|stake-add> <keyfile> <contract> <amountNano>\n  rpc <URL> <stake-exit|stake-withdraw> <keyfile> <contract>\n  rpc <URL> deploy <keyfile> <bytecode-file> [timeout] [valueNano]\n  rpc <URL> report-double-vote <keyfile> <evidence.json> [timeout] (evidence from nano_doubleVoteEvidence)\n  validator <config.json> [--once] (separate client)\n  launch-check <URL> <genesis.json> <NanoStaking.json> (read-only launch verification)\n  economics-audit <genesis.json> <database> [from] [to] (read-only supply and staking equations)\n  backup <genesis.json> <chain-db> <journal-db> <validator-address> <new-backup-dir> (node stopped)\n  restore <genesis.json> <backup-dir> <new-chain-db> <new-journal-db> <network-height> (fences signing up to network-height+1)\n  init/status: show canonical chain status\n  mine/validate: <coinbase> <timestamp> [signed-raw-transactions.json]\n"
+             "  finality-verify <genesis.json> <database> <proof.json> (BFT proof from nano_finality, checked against the local validator registry; exit 2 on conflict)\n"
              "  audit-capella <genesis.json> <existing-database-directory> <audit-request.json> (offline canonical replay)\n"
              "  beacon-journal init <identity.json> <new-database> <new-receipt-directory>\n"
              "  beacon-journal status <identity.json> <database> <expected-commitment.json>\n"
@@ -61,6 +62,16 @@ int main(int argc, char** argv) {
       Blockchain chain(argv[3], Genesis::from_json(load(argv[2])), ChainStore::OpenMode::ReadOnly);
       std::cout << chain.audit().dump(2) << "\n";
       return 0;
+    }
+    if (command == "finality-verify") {
+      if (argc != 5)
+        throw std::invalid_argument("finality-verify requires genesis.json existing-database-directory proof.json");
+      if (!std::filesystem::is_regular_file(std::filesystem::path(argv[3]) / "CURRENT"))
+        throw std::invalid_argument("finality-verify requires an existing RocksDB database");
+      Blockchain chain(argv[3], Genesis::from_json(load(argv[2])), ChainStore::OpenMode::ReadOnly);
+      auto result = chain.verify_finality_proof(load(argv[4]));
+      std::cout << result.dump(2) << "\n";
+      return result.at("canonical").get<bool>() ? 0 : 2;
     }
     if (command == "migrate") {
       if (argc != 5)

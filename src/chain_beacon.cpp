@@ -19,6 +19,12 @@ void Blockchain::require_execution_ready() const {
 std::optional<Block> Blockchain::finalized_block() const {
   std::lock_guard lock(mutex_);
   require_execution_ready_locked();
+  if (genesis_.bft_version) {
+    // Instant finality: every canonical block carries a verified commit certificate.
+    if (finality_halted_)
+      throw std::runtime_error("BFT finality halted: conflicting commit certificate recorded");
+    return tip_;
+  }
   if (genesis_.consensus != "beacon")
     return std::nullopt;
   return beacon_finalized_;

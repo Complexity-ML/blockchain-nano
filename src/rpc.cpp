@@ -760,8 +760,14 @@ std::optional<Block> Rpc::block(const Json& tag) const {
     return chain_.tip();
   if (text == "earliest")
     return chain_.store().block_by_number(0);
-  if (text == "finalized") {
-    auto finalized = chain_.finalized_block();
+  // BFT finality is instant, so "safe" and "finalized" name the same certified block.
+  if (text == "finalized" || (text == "safe" && chain_.genesis().bft_version)) {
+    std::optional<Block> finalized;
+    try {
+      finalized = chain_.finalized_block();
+    } catch (const std::runtime_error& e) {
+      throw RpcError(-32000, e.what());
+    }
     if (!finalized)
       throw RpcError(-32000, "Finalized block is unavailable for this consensus");
     return finalized;
@@ -841,6 +847,30 @@ Json Rpc::dispatch(const std::string& method, const Json& p, const Estimate& est
     if (result.dump().size() > 8 * 1024 * 1024)
       throw RpcError(-32000, "BFT manifest requires further pagination");
     return result;
+  }
+  if (method == "nano_finality") {
+    arity(p, 0, 1);
+    std::optional<Int> height;
+    if (!p.empty() && !(p[0].is_string() && p[0] == "finalized"))
+      height = quantity(p[0]);
+    try {
+      return chain_.finality_proof(height);
+    } catch (const std::exception& e) {
+      throw RpcError(-32000, e.what());
+    }
+  }
+  if (method == "nano_verifyFinality") {
+    arity(p, 1, 1);
+    try {
+      return chain_.verify_finality_proof(p[0]);
+    } catch (const std::exception& e) {
+      throw RpcError(-32000, e.what());
+    }
+  }
+  if (method == "nano_finalityConflict") {
+    arity(p, 0, 0);
+    auto conflict = chain_.finality_conflict();
+    return conflict ? *conflict : Json(nullptr);
   }
   if (method == "nano_doubleVoteEvidence") {
     arity(p, 0, 0);
@@ -1598,6 +1628,11 @@ Json Rpc::dispatch(const std::string& method, const Json& p, const Estimate& est
           if (!stored)
             throw std::invalid_argument("existing block has no certificate");
           validators = stored->validators;
+        } else if (candidate.header.number <= chain_.tip_header().number) {
+          // A competing block at a finalized height: decode its votes with that
+          // height's authenticated set so a valid conflict is detected, not lost.
+          if (auto stored = chain_.store().certificate_at(candidate.header.number))
+            validators = stored->validators;
         }
         if (proof.at("votes").size() > validators.size())
           throw std::invalid_argument("too many certificate votes");
@@ -1739,7 +1774,9 @@ std::function<Json()> Rpc::prepare_state_read(const std::string& method, const J
         const auto& text = tag.get_ref<const std::string&>();
         if (text == "latest")
           selected = context.tip;
-        else if (text == "finalized") {
+        else if (text == "finalized" || (text == "safe" && chain->genesis().bft_version)) {
+          if (!context.finalized && chain->genesis().bft_version)
+            throw RpcError(-32000, "BFT finality halted: conflicting commit certificate recorded");
           if (!context.finalized)
             throw RpcError(-32000, "Finalized block is unavailable for this consensus");
           selected = context.finalized;

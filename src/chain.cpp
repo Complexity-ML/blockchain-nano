@@ -266,6 +266,8 @@ Blockchain::Blockchain(const std::filesystem::path& database, Genesis genesis, C
       else if (tip_.header.number != 0)
         throw std::runtime_error("missing persisted validator registry");
     }
+    finality_halted_ = genesis_.bft_version && store_.finality_conflict().has_value();
+    verify_tip_certificate_locked();
   }
 }
 ProofOfStake Blockchain::sync_consensus(const State& state, const Header& header, const ProofOfStake& previous) const {
@@ -409,6 +411,8 @@ std::pair<Header, std::optional<Header>> Blockchain::state_read_headers_locked()
   const bool beacon = genesis_.consensus == "beacon";
   if (beacon && (!beacon_ready_ || !beacon_finalized_))
     throw std::runtime_error("Beacon execution unavailable until checkpoint verification");
+  if (genesis_.bft_version)
+    return {tip_.header, finality_halted_ ? std::nullopt : std::optional<Header>(tip_.header)};
   return {tip_.header, beacon && beacon_finalized_ ? std::optional<Header>(beacon_finalized_->header) : std::nullopt};
 }
 State Blockchain::state() const {
@@ -670,10 +674,25 @@ void Blockchain::commit_certified_round(ChainStore& journal, const std::string& 
 }
 BlockCertificate Blockchain::import_certified_locked(const Block& block, uint64_t round,
                                                      const std::vector<FinalityVote>& certificate, const Int& now) {
-  auto current = voting_set(pos_);
   verify_authentication(block);
   if (genesis_.bft_version && bft_proposal_round(block) > round)
     throw std::invalid_argument("certificate predates BFT proposal");
+  if (genesis_.bft_version && block.header.number >= 1 && block.header.number <= tip_.header.number) {
+    // A second block at a finalized height. With a valid quorum from the same
+    // authenticated parent set this proves a safety failure (>1/3 equivocated):
+    // record it durably and halt finalized reads instead of silently ignoring it.
+    auto canonical = store_.block_by_number(block.header.number);
+    if (canonical && canonical->header.hash() == block.header.hash())
+      throw std::invalid_argument("block is already certified");
+    if (verify_commit_certificate(certificate, voting_set_after_locked(block.header.number - 1),
+                                  u64(block.header.number), round, block.header.hash(), genesis_.chain_id,
+                                  genesis_.block.header.hash())) {
+      record_finality_conflict_locked(block, round, certificate);
+      throw std::runtime_error("conflicting BFT commit certificate; finality halted");
+    }
+    throw std::invalid_argument("block conflicts with certified history");
+  }
+  auto current = voting_set(pos_);
   if (!verify_commit_certificate(certificate, current, u64(block.header.number), round, block.header.hash(),
                                  genesis_.chain_id, genesis_.block.header.hash()))
     throw std::invalid_argument("certificate differs from verified parent validator set");

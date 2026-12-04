@@ -128,6 +128,10 @@ class ChainStore {
   // may already have signed. Only ever raised, never lowered or removed.
   void raise_signing_fence(uint64_t height);
   std::optional<uint64_t> signing_fence() const;
+  // BFT safety alarm: a validly certified block that conflicts with canonical
+  // history. Written once, never cleared by the node; halts finalized reads.
+  void record_finality_conflict(const Json& conflict);
+  std::optional<Json> finality_conflict() const;
   // Consistent RocksDB checkpoint of this database into a new directory.
   void checkpoint_to(const std::filesystem::path& directory) const;
   ~ChainStore();

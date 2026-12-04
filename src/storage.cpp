@@ -12,7 +12,8 @@
 #include <rocksdb/utilities/checkpoint.h>
 namespace {
 constexpr const char* signing_fence_key = "signing-fence/v1";
-}
+constexpr const char* finality_conflict_key = "finality-conflict/v1";
+} // namespace
 #include <rocksdb/table.h>
 #include <rocksdb/version.h>
 #include <rocksdb/cache.h>
@@ -830,6 +831,16 @@ void ChainStore::raise_signing_fence(uint64_t height) {
     return;
   std::lock_guard lock(mutex_);
   require_ok(db_->Put(durable_write(), signing_fence_key, quantity(Int(std::to_string(height)))));
+}
+void ChainStore::record_finality_conflict(const Json& conflict) {
+  std::lock_guard lock(mutex_);
+  if (get(finality_conflict_key))
+    return; // Keep the first evidence; one conflict already halts finality.
+  require_ok(db_->Put(durable_write(), finality_conflict_key, conflict.dump()));
+}
+std::optional<Json> ChainStore::finality_conflict() const {
+  std::lock_guard lock(mutex_);
+  return read(finality_conflict_key);
 }
 void ChainStore::checkpoint_to(const std::filesystem::path& directory) const {
   if (std::filesystem::exists(directory))
