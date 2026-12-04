@@ -131,6 +131,8 @@ public:
  Block validate(const std::string& coinbase,const Int& timestamp);
  Block mine(const std::string& coinbase,const Int& timestamp,std::chrono::milliseconds timeout=std::chrono::seconds(10));
  const ChainStore& store() const {return store_;}
+ // Restore fence for block signatures held in this chain database (only raised).
+ void raise_signing_fence(uint64_t height){store_.raise_signing_fence(height);}
  const Genesis& genesis() const {return genesis_;}
 };
 }

@@ -75,6 +75,13 @@ public:
  // Unique for the process lifetime and never reused, unlike the object's
  // address: a reopened or replacement store always gets a new value.
  uint64_t instance_id() const {return instance_id_;}
+ // Restore fence: no vote or block signature at a height <= fence. Set by a
+ // verified restore so a node cannot sign where an earlier copy of its key
+ // may already have signed. Only ever raised, never lowered or removed.
+ void raise_signing_fence(uint64_t height);
+ std::optional<uint64_t> signing_fence() const;
+ // Consistent RocksDB checkpoint of this database into a new directory.
+ void checkpoint_to(const std::filesystem::path& directory) const;
  ~ChainStore();
  // Authoritative opened database locator; read-only, no layout or DB mutation.
  std::filesystem::path directory() const;

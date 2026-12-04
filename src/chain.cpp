@@ -368,6 +368,8 @@ std::optional<FinalityVote> Blockchain::resume_consensus_vote(ChainStore& journa
  if(std::none_of(members.begin(),members.end(),[&](const auto& member){return address(member.first)==address(signer);}))throw std::invalid_argument("resuming signer not in parent validator set");
  auto saved=journal.latest_consensus_vote(signer,genesis_.chain_id,genesis_hash);if(!saved)return std::nullopt;
  auto height=u64(Int(tip_.header.number+1));if(saved->height<height)return std::nullopt;
+ // Re-signing a reserved vote is still a signature: the restore fence applies.
+ if(auto fence=journal.signing_fence();fence&&saved->height<=*fence)throw std::runtime_error("vote signing fenced after restore at height "+std::to_string(*fence));
  auto active=journal.voting_lock(signer,genesis_.chain_id,genesis_hash);auto set_hash=voting_set_hash(members);
  if(saved->height!=height||saved->validator_set_hash!=set_hash||!active||active->height!=height||active->validator_set_hash!=set_hash)throw std::runtime_error("reserved vote differs from canonical parent");
  if(saved->block_hash){
