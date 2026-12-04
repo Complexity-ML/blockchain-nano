@@ -1,3 +1,4 @@
+#include "nano/test_hooks.hpp"
 #include "nano/consensus_bellatrix_runtime.hpp"
 #include <fstream>
 #include <cstdlib>
@@ -118,7 +119,7 @@ BellatrixRuntime start_bellatrix_runtime(Blockchain& chain,const Json& config,co
    keys.push_back({index,std::shared_ptr<BeaconSigningJournal>(journal,journal->journal.get()),[secret](const ConsensusRoot& root){return secret->sign(root);},fee});
   }
   owner->validator=std::make_unique<BellatrixValidatorLoop>(*owner->reactor,*owner->clock,rules.slot_duration_ms,rules.transition.consensus.epoch.ffg.slots_per_epoch,trials,std::move(keys),now);
-  if(const char* trace=std::getenv("NANO_TEST_NETWORK_TRACE");trace&&std::string_view(trace)=="1")owner->validator->set_duty_trace_limit(128);
+  if(const char* trace=nano::test_hook("NANO_TEST_NETWORK_TRACE");trace&&std::string_view(trace)=="1")owner->validator->set_duty_trace_limit(128);
   owner->rpc->set_validator_status([loop=owner->validator.get()]{return loop->status();});
   owner->validator->start(std::chrono::milliseconds(poll));
  }

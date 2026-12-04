@@ -188,6 +188,10 @@ bool Blockchain::submit(const SignedTransaction& tx){
  if((genesis_.evm_revision==EvmRevision::Paris||genesis_.evm_revision==EvmRevision::Shanghai)&&!account.code.empty())throw std::invalid_argument("transaction sender has deployed code");
  if(t.nonce>=Int("18446744073709551615"))throw std::invalid_argument("transaction nonce at or above maximum");
  if(t.nonce<account.nonce)throw std::invalid_argument("transaction nonce already mined");
+ // Local policy: the staking contract address is the CREATE address of one
+ // account at one nonce. Refuse any other use of that nonce while the contract
+ // is not deployed, so an ordinary transfer cannot burn the reserved address.
+ if(!genesis_.staking_contract.empty()&&create_address(sender,t.nonce)==genesis_.staking_contract&&static_cast<const State&>(state_).get(genesis_.staking_contract).code.empty()&&(t.to||t.data.empty()))throw std::invalid_argument("nonce reserved for staking contract deployment");
  Int price=t.type==2?t.max_fee:t.gas_price;
  if(t.gas<transaction_intrinsic_gas(t,genesis_.evm_revision)||t.gas>tip_.header.gas_limit||t.value<0||price<0||account.balance<t.value+t.gas*price)throw std::invalid_argument("transaction exceeds funds or gas limits");
  if(t.type==2&&(t.priority_fee<0||t.priority_fee>t.max_fee))throw std::invalid_argument("invalid priority fee");
@@ -225,7 +229,7 @@ void Blockchain::validate_uncles(const Block& block,const Int& now)const{
 }
 std::optional<std::string> Blockchain::selected_validator(uint64_t round)const{
  if(round&&!genesis_.bft_version)throw std::invalid_argument("round rotation requires BFT mode");
- auto selected=genesis_.pos_signature_version&&pos_.bootstrap&&pos_.validators().empty()?std::optional<std::string>(genesis_.bootstrap_validator):pos_.select(tip_.header.number,tip_.header.hash());
+ auto selected=genesis_.pos_signature_version&&pos_.bootstrap&&pos_.validators().empty()?std::optional<std::string>(genesis_.bootstrap_validator):pos_.select(tip_.header.number,tip_.header.hash(),genesis_.bootstrap_validator);
  if(!round||!selected)return selected;
  auto members=voting_set(pos_);std::sort(members.begin(),members.end(),[](const auto& a,const auto& b){return address(a.first)<address(b.first);});
  auto first=std::find_if(members.begin(),members.end(),[&](const auto& member){return address(member.first)==address(*selected);});

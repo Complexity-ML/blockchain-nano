@@ -1,3 +1,4 @@
+#include "../include/nano/test_hooks.hpp"
 #include "supervisor.hpp"
 #include "json_stream.hpp"
 #include "block_download.hpp"
@@ -104,14 +105,14 @@ class Network {
  }
  Json status_;uint64_t cursor_=0;bool initialized_=false;bool previous_bft_page_=false;bool download_busy_=false,bft_download_busy_=false;
  std::string report_token_,event_epoch_;bool event_polling_=false;unsigned reference_trace_count_=0;InboundBudget inbound_budget_;
- bool drop_altair_vote_reply_=std::getenv("NANO_TEST_DROP_ALTAIR_VOTE_REPLY_ONCE")!=nullptr;
- bool drop_altair_reply_=std::getenv("NANO_TEST_DROP_ALTAIR_REPLY_ONCE")!=nullptr;
- bool drop_block_fragment_=std::getenv("NANO_TEST_DROP_BLOCK_FRAGMENT_ONCE")!=nullptr;
- bool trace_network_=std::getenv("NANO_TEST_NETWORK_TRACE")!=nullptr;
+ bool drop_altair_vote_reply_=nano::test_hook("NANO_TEST_DROP_ALTAIR_VOTE_REPLY_ONCE")!=nullptr;
+ bool drop_altair_reply_=nano::test_hook("NANO_TEST_DROP_ALTAIR_REPLY_ONCE")!=nullptr;
+ bool drop_block_fragment_=nano::test_hook("NANO_TEST_DROP_BLOCK_FRAGMENT_ONCE")!=nullptr;
+ bool trace_network_=nano::test_hook("NANO_TEST_NETWORK_TRACE")!=nullptr;
  unsigned attestation_trace_count_=0;
  std::map<std::string,uint64_t> budget_rejections_;uint64_t failed_status_=0;unsigned trace_ticks_=0;
  unsigned retry_trace_count_=0,periodic_trace_count_=0,vote_delta_trace_count_=0;
- std::map<std::string,std::shared_ptr<GossipProgress>> gossip_progress_;size_t gossip_active_=0;std::string gossip_last_;bool drop_gossip_reply_=std::getenv("NANO_TEST_DROP_GOSSIP_REPLY_ONCE")!=nullptr;
+ std::map<std::string,std::shared_ptr<GossipProgress>> gossip_progress_;size_t gossip_active_=0;std::string gossip_last_;bool drop_gossip_reply_=nano::test_hook("NANO_TEST_DROP_GOSSIP_REPLY_ONCE")!=nullptr;
  struct Peer {PeerInfo info;Json status;std::array<std::shared_ptr<CapellaCatalogSelection>,CapellaRelaySchedule::category_count> capella_selections{};std::shared_ptr<CapellaDependencyPreparation> capella_preparation;CapellaRelaySchedule capella_schedule;CapellaSendPacer capella_pacer;std::shared_ptr<AltairStreamSender> capella_sender;std::shared_ptr<int> capella_generation=std::make_shared<int>(0);std::shared_ptr<AltairRelayProgress> capella_blocks,capella_votes,capella_slashings,capella_bls_changes,capella_sync_messages,capella_exits,capella_proposer_slashings;std::shared_ptr<AltairRelayProgress> altair_progress=std::make_shared<AltairRelayProgress>(),altair_vote_progress=std::make_shared<AltairRelayProgress>();std::shared_ptr<AltairRelayProgress> slashing_progress=std::make_shared<AltairRelayProgress>(),exit_progress=std::make_shared<AltairRelayProgress>();std::chrono::steady_clock::time_point status_seen=std::chrono::steady_clock::now();unsigned next_bellatrix_kind=0;bool next_altair_vote=false;std::shared_ptr<BftVoteKnowledge> bft_known=std::make_shared<BftVoteKnowledge>();bool syncing=false;bool previous_bft_page=false;std::chrono::steady_clock::time_point fragment_retry{};std::shared_ptr<CapellaExportCache> capella_exports;};
  std::map<std::string,Peer> peers_;std::vector<PeerInfo> seeds_;std::set<std::string> connecting_,polling_,bft_polling_;
  std::vector<libp2p::multi::Multiaddress> bootstrap_;
@@ -396,7 +397,7 @@ class Network {
       if(trace_network_&&retry_trace_count_<8&&std::any_of(reply["accepted"].begin(),reply["accepted"].end(),[](const Json& value){return value==false;})){++retry_trace_count_;std::cout<<Json{{"event","test-gossip-refused"},{"peerId",id},{"cursor",next},{"processed",count}}.dump()<<std::endl;}
       progress->epoch=epoch;progress->snapshot=inventory&&!tail.is_null();progress->after=progress->snapshot?tail.get<std::string>():"";if(inventory&&progress->periodic&&trace_network_&&periodic_trace_count_<16){++periodic_trace_count_;std::cout<<Json{{"event","test-gossip-periodic-batch"},{"peerId",id},{"processed",count},{"steadyMs",std::chrono::duration_cast<std::chrono::milliseconds>(GossipProgress::Clock::now().time_since_epoch()).count()}}.dump()<<std::endl;}
       if(inventory&&!progress->snapshot){progress->inventory_completed();progress->periodic=false;}
-      if(failed&&std::getenv("NANO_TEST_DROP_GOSSIP_REPLY_ONCE")&&retry_trace_count_<8){++retry_trace_count_;std::cout<<Json{{"event","test-gossip-retry-acknowledged"},{"peerId",id},{"failedCursor",*failed},{"retryFrom",from},{"acknowledgedCursor",next}}.dump()<<std::endl;}
+      if(failed&&nano::test_hook("NANO_TEST_DROP_GOSSIP_REPLY_ONCE")&&retry_trace_count_<8){++retry_trace_count_;std::cout<<Json{{"event","test-gossip-retry-acknowledged"},{"peerId",id},{"failedCursor",*failed},{"retryFrom",from},{"acknowledgedCursor",next}}.dump()<<std::endl;}
      }
      done();
     };
@@ -455,7 +456,7 @@ class Network {
   schedule();
  });}
 public:
- Network(asio::io_context& io,Host host,uint16_t port,std::vector<libp2p::multi::Multiaddress> bootstrap,std::shared_ptr<libp2p::network::DnsaddrResolver> resolver):io_(io),host_(std::move(host)),core_(io,port,4,std::getenv("NANO_TEST_NETWORK_TRACE")?bounded_core_rpc_trace([](const Json& row){auto record=row;record["event"]="test-core-rpc-failure";std::cerr<<record.dump()<<std::endl;},64):CoreRpcTrace{}),timer_(io),bft_timer_(io),consensus_relay_timer_(io),bootstrap_(std::move(bootstrap)),resolver_(std::move(resolver)){if(const char* token=std::getenv("NANO_NETWORK_TOKEN"))report_token_=token;
+ Network(asio::io_context& io,Host host,uint16_t port,std::vector<libp2p::multi::Multiaddress> bootstrap,std::shared_ptr<libp2p::network::DnsaddrResolver> resolver):io_(io),host_(std::move(host)),core_(io,port,4,nano::test_hook("NANO_TEST_NETWORK_TRACE")?bounded_core_rpc_trace([](const Json& row){auto record=row;record["event"]="test-core-rpc-failure";std::cerr<<record.dump()<<std::endl;},64):CoreRpcTrace{}),timer_(io),bft_timer_(io),consensus_relay_timer_(io),bootstrap_(std::move(bootstrap)),resolver_(std::move(resolver)){if(const char* token=std::getenv("NANO_NETWORK_TOKEN"))report_token_=token;
   if(const char* raw=std::getenv("NANO_CONSENSUS_RELAY_CONCURRENCY")){const std::string value(raw);if(value.empty()||value.size()>4||value.find_first_not_of("0123456789")!=std::string::npos)throw std::invalid_argument("Invalid consensus relay concurrency");altair_relay_budget_=PeerRelayBudget(std::stoul(value));}
   if(const char* raw=std::getenv("NANO_CONSENSUS_RELAY_INTERVAL_MS")){const std::string value(raw);if(value.empty()||value.size()>5||value.find_first_not_of("0123456789")!=std::string::npos)throw std::invalid_argument("Invalid consensus relay interval");const auto n=std::stoul(value);if(n<25||n>60000)throw std::invalid_argument("Consensus relay interval outside 25..60000 ms");consensus_relay_interval_=std::chrono::milliseconds(n);}
  }

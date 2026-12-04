@@ -1,3 +1,4 @@
+#include "nano/test_hooks.hpp"
 #include "nano/consensus_capella_runtime.hpp"
 #include "nano/consensus_capella_bootstrap_input.hpp"
 #include "nano/local_monotonic_time.hpp"
@@ -52,7 +53,7 @@ CapellaRuntime start_capella_runtime(Blockchain& chain,const Json& config_input,
  const std::function<void()> startup_check=startup_budget.checkpoint();
  // Diagnostic stage timing contains no configuration or key material. It is
  // enabled only by the existing private-network trace flag and cannot fail boot.
- const char* startup_trace=std::getenv("NANO_TEST_NETWORK_TRACE");
+ const char* startup_trace=nano::test_hook("NANO_TEST_NETWORK_TRACE");
  const bool trace_startup=startup_trace&&std::string_view(startup_trace)=="1";
  const auto startup_began=std::chrono::steady_clock::now();auto stage_began=startup_began;
  const char* previous_stage=nullptr;
@@ -256,7 +257,7 @@ CapellaRuntime start_capella_runtime(Blockchain& chain,const Json& config_input,
    keys.push_back({index,std::shared_ptr<BeaconSigningJournal>(journal,journal->journal.get()),[secret](const ConsensusRoot& root){return secret->sign(root);},fee,automatic_index?secret->public_key:Bytes{}});
   }
   owner->validator=std::make_unique<CapellaValidatorLoop>(*owner->reactor,*owner->clock,rules.slot_duration_ms,rules.transition.consensus.epoch.ffg.slots_per_epoch,transactions,trials,std::move(keys),now);
-  if(const char* trace=std::getenv("NANO_TEST_NETWORK_TRACE");trace&&std::string_view(trace)=="1")owner->validator->set_duty_trace_limit(128);
+  if(const char* trace=nano::test_hook("NANO_TEST_NETWORK_TRACE");trace&&std::string_view(trace)=="1")owner->validator->set_duty_trace_limit(128);
   validator_poll=poll;
  }
  // Authenticate all configured signing journals before recovery publishes new

@@ -51,7 +51,8 @@ public:
  bool register_validator(const std::string& addr,const Int& stake,const Int& block);
  bool add_stake(const std::string& addr,const Int& amount,const Int& block);
  std::optional<Int> withdraw(const std::string& addr,const Int& block);
- std::optional<std::string> select(const Int& block,const Bytes& hash) const;
+ // fallback: producer used while bootstrapping with no active stake (the genesis bootstrapValidator).
+ std::optional<std::string> select(const Int& block,const Bytes& hash,const std::string& fallback=bootstrap_validator) const;
  bool validate(const Header& h,const std::string& addr) const;
  void reward(const std::string& addr,const Int& block);
  void slash(const std::string& addr);
