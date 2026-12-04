@@ -160,6 +160,12 @@ public:
  std::optional<Block> voting_proposal(const std::string& validator,uint64_t height,const Bytes& block_hash,const Int& chain_id,const Bytes& genesis_hash) const;
  std::optional<VoteLock> voting_lock(const std::string& validator,const Int& chain_id,const Bytes& genesis_hash) const;
  std::optional<VotingPosition> voting_position(const std::string& validator,const Int& chain_id,const Bytes& genesis_hash) const;
+ // Durable double-vote evidence, one record per validator and height (the
+ // contract penalizes a height once). Returns false for a duplicate or when
+ // `limit` records are already stored; never overwrites a stored record.
+ bool record_double_vote(const std::string& validator,uint64_t height,const Json& evidence,const Int& chain_id,const Bytes& genesis_hash,size_t limit);
+ // Stored evidence in (validator, height) order, at most `limit` records.
+ std::vector<Json> double_vote_evidence(const Int& chain_id,const Bytes& genesis_hash,size_t limit) const;
  void advance_voting_height(const std::string& validator,uint64_t height,uint64_t round,const Bytes& block_hash,const std::vector<FinalityVote>& certificate,const VotingSet& current_set,const VotingSet& next_set,const Int& chain_id,const Bytes& genesis_hash);
  void reserve_consensus_vote(const FinalityVote& vote,const VotingSet& validators,const std::vector<FinalityVote>& justification,const Int& chain_id,const Bytes& genesis_hash,const Block* proposal=nullptr);
  void reserve_vote(const FinalityVote& vote,const Int& chain_id,const Bytes& genesis_hash);

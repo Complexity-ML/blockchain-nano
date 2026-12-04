@@ -1,5 +1,6 @@
 #include "nano/bft_reactor.hpp"
 #include "nano/block_auth.hpp"
+#include "nano/slashing_evidence.hpp"
 namespace nano {
 namespace {
 // Retry rounds must leave time for bounded proposal transfer and validation.
@@ -114,10 +115,22 @@ void BftReactor::receive(const Json& envelope,ConsensusRound::Clock::time_point 
  for(const auto& wire:message.at("votes")){
   const auto& text=wire.get_ref<const std::string&>();
   auto vote=decode_vote_message(text,chain_.voting_set(),chain_.genesis().chain_id,chain_.genesis().block.header.hash(),u64(Int(chain_.tip().header.number+1)),round_->round());
-  round_->receive(text,now);
+  auto reception=round_->receive(text,now);
   // Retain only the first validated vote for each member/step. Equivocation
-  // evidence stays in the collector and never expands gossip memory.
+  // evidence is persisted separately and never expands gossip memory.
   remember_vote(vote);
+  if(reception==VoteReception::equivocation)record_equivocations();
  }
+}
+void BftReactor::record_equivocations(){
+ // Bounded by evidence_capacity; a full store keeps older evidence rather than
+ // failing consensus. Both votes were verified by the collector.
+ for(const auto& [first,second]:round_->equivocations()){
+  auto evidence=double_vote_evidence_json({first,second},chain_.genesis().chain_id,chain_.genesis().block.header.hash());
+  journal_.record_double_vote(first.validator,first.height,evidence,chain_.genesis().chain_id,chain_.genesis().block.header.hash(),evidence_capacity);
+ }
+}
+std::vector<Json> BftReactor::double_vote_evidence(size_t limit)const{
+ return journal_.double_vote_evidence(chain_.genesis().chain_id,chain_.genesis().block.header.hash(),std::min(limit,evidence_capacity));
 }
 }
