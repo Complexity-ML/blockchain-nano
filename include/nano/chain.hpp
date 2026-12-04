@@ -37,7 +37,7 @@ class Blockchain {
  // Process-local proof that a voting journal agrees with canonical certificates
  // up to `height`. Valid only while audited_certified_tip_ still covers that
  // prefix; reset whenever the canonical audit is invalidated.
- struct JournalAudit { const ChainStore* journal=nullptr; std::string signer; uint64_t height=0; Bytes block_hash; };
+ struct JournalAudit { uint64_t journal=0; std::string signer; uint64_t height=0; Bytes block_hash; };
  mutable std::optional<JournalAudit> audited_journal_;
  Json audit_locked() const;
  BlockCertificate import_certified_locked(const Block& block,uint64_t round,const std::vector<FinalityVote>& certificate,const Int& now);

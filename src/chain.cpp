@@ -348,7 +348,7 @@ void Blockchain::recover_voting_progress(ChainStore& journal,const std::string& 
  // since the last recovery are checked, after confirming the audited prefix
  // still ends on the same canonical block.
  Int start=1;
- if(audited_journal_&&audited_journal_->journal==&journal&&audited_journal_->signer==address(signer)&&Int(std::to_string(audited_journal_->height))<=tip_.header.number){
+ if(audited_journal_&&audited_journal_->journal==journal.instance_id()&&audited_journal_->signer==address(signer)&&Int(std::to_string(audited_journal_->height))<=tip_.header.number){
   auto anchor=store_.block_by_number(Int(std::to_string(audited_journal_->height)));
   if(anchor&&anchor->header.hash()==audited_journal_->block_hash&&position&&position->height>audited_journal_->height)start=Int(std::to_string(audited_journal_->height+1));
  }
@@ -361,7 +361,7 @@ void Blockchain::recover_voting_progress(ChainStore& journal,const std::string& 
  position=journal.voting_position(signer,genesis_.chain_id,genesis_.block.header.hash());
  if(position&&(position->height!=target||position->validator_set_hash!=voting_set_hash(members)))throw std::runtime_error("recovered voting position differs from canonical state");
  if(!position&&target!=1)throw std::runtime_error("missing recovered voting position");
- if(tip_.header.number>0)audited_journal_=JournalAudit{&journal,address(signer),u64(tip_.header.number),tip_.header.hash()};
+ if(tip_.header.number>0)audited_journal_=JournalAudit{journal.instance_id(),address(signer),u64(tip_.header.number),tip_.header.hash()};
 }
 std::optional<FinalityVote> Blockchain::resume_consensus_vote(ChainStore& journal,const Bytes& key,const Int& now)const{
  std::lock_guard guard(mutex_);auto signer=public_address(public_key(key));auto members=voting_set(pos_);auto genesis_hash=genesis_.block.header.hash();
