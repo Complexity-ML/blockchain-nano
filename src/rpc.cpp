@@ -6,10 +6,13 @@
 #include "nano/consensus_capella_runtime.hpp"
 #include "../network/capella_consensus_service.hpp"
 #include "../network/capella_inventory_sessions.hpp"
+#include <openssl/crypto.h>
 namespace nano {
 namespace {
 Json error_response(const Json& id,int code,const std::string& message,const Json& data=nullptr){Json error={{"code",code},{"message",message}};if(!data.is_null())error["data"]=data;return {{"jsonrpc","2.0"},{"id",id},{"error",error}};}
 void arity(const Json& p,size_t min,size_t max){if(p.size()<min||p.size()>max)throw RpcError(-32602,"Invalid parameter count");}
+// Constant-time bearer token check for the private network channel.
+bool token_matches(const std::string& expected,const Json& value){if(expected.empty()||!value.is_string())return false;const auto& given=value.get_ref<const std::string&>();return given.size()==expected.size()&&CRYPTO_memcmp(given.data(),expected.data(),expected.size())==0;}
 Bytes hash_arg(const Json& j){auto value=unhex(j.get<std::string>());if(value.size()!=32)throw RpcError(-32602,"Expected 32-byte hash");return value;}
 // Reject an envelope for another chain before spending local signature-work
 // capacity. Inspect at most fourteen top-level field headers, without copying
@@ -467,7 +470,7 @@ Json Rpc::dispatch(const std::string& method,const Json& p,const Estimate& estim
   auto changes=poll(it->second);if(it->second.type=="newHeads")for(auto& header:changes)header=header["hash"];return changes;
  }
  if(method=="nano_networkReport"){
-  arity(p,2,2);if(network_token_.empty()||!p[0].is_string()||p[0].get<std::string>()!=network_token_)throw RpcError(-32001,"Unauthorized network report");
+  arity(p,2,2);if(!token_matches(network_token_,p[0]))throw RpcError(-32001,"Unauthorized network report");
   const auto& report=p[1];if(!report.is_object()||!report.at("peerId").is_string()||report.at("peerId").get<std::string>().size()>128||!report.at("addresses").is_array()||report.at("addresses").size()>32||!report.at("peers").is_array()||report.at("peers").size()>50)throw RpcError(-32602,"Invalid network report");
   for(const auto& addr:report["addresses"])if(!addr.is_string()||addr.get<std::string>().size()>1024)throw RpcError(-32602,"Invalid listen address");
   for(const auto& peer:report["peers"]){if(!peer.at("peerId").is_string()||peer.at("peerId").get<std::string>().size()>128)throw RpcError(-32602,"Invalid peer");u64(quantity(peer.at("bestBlock")));}
@@ -491,7 +494,7 @@ Json Rpc::dispatch(const std::string& method,const Json& p,const Estimate& estim
   arity(p,0,0);auto tip=chain_.tip();return Json{{"capellaIpc",bool(capella_)},{"bellatrixIpc",bool(bellatrix_)},{"altairIpc",bool(altair_)},{"chain_id",u64(chain_.genesis().chain_id)},{"network_id",u64(chain_.genesis().chain_id)},{"best_block",u64(tip.header.number)},{"best_hash",hex(tip.header.hash())},{"genesis_hash",hex(chain_.genesis().block.header.hash())},{"cursor",chain_.event_cursor()},{"gossip_epoch",chain_.event_epoch()},{"version","nano/1.0.0"}};
  }
  if(method=="nano_beginBftImport"||method=="nano_finishBftImport"){
-  arity(p,2,2);if(network_token_.empty()||!p[0].is_string()||p[0].get<std::string>()!=network_token_)throw RpcError(-32001,"Unauthorized BFT import");
+  arity(p,2,2);if(!token_matches(network_token_,p[0]))throw RpcError(-32001,"Unauthorized BFT import");
   if(!bft_)throw RpcError(-32001,"BFT reactor unavailable");auto now=std::chrono::steady_clock::now();
   try{
    if(method=="nano_beginBftImport"){
@@ -509,7 +512,7 @@ Json Rpc::dispatch(const std::string& method,const Json& p,const Estimate& estim
  }
  if(method=="nano_beginBlockImport"||method=="nano_appendBlockImport"||method=="nano_finishBlockImport"||method=="nano_abortBlockImport"){
   arity(p,method=="nano_appendBlockImport"?4:2,method=="nano_appendBlockImport"?4:2);
-  if(network_token_.empty()||!p[0].is_string()||p[0].get<std::string>()!=network_token_)throw RpcError(-32001,"Unauthorized block import");
+  if(!token_matches(network_token_,p[0]))throw RpcError(-32001,"Unauthorized block import");
   auto now=admission_now_();
   try{
    if(method=="nano_beginBlockImport"){
@@ -871,7 +874,7 @@ Json Rpc::one(const Json& request,const std::function<void()>& cancelled){
   if(method=="nano_altairReceive"||method=="nano_altairStatus"||method=="nano_altairSubmit"||method=="nano_altairJob"||method=="nano_altairCancel"||method=="nano_altairForget"||method=="nano_altairJobs"||method=="nano_altairRotateSession"||method=="nano_altairBlock"||method=="nano_altairInventory"||method=="nano_altairVote"||method=="nano_altairVoteInventory"){
    if(!altair_)throw RpcError(-32601,"Method not found");
    const auto count=method=="nano_altairStatus"||method=="nano_altairJobs"?1:method=="nano_altairReceive"||method=="nano_altairRotateSession"||method=="nano_altairBlock"||method=="nano_altairVote"?2:method=="nano_altairSubmit"?4:3;arity(params,count,count);
-   if(network_token_.empty()||!params[0].is_string()||params[0].get<std::string>()!=network_token_)throw RpcError(-32001,"Unauthorized Altair request");
+   if(!token_matches(network_token_,params[0]))throw RpcError(-32001,"Unauthorized Altair request");
    uint64_t sequence=0;
    if(count>=3){if(!params[1].is_string()||!params[2].is_string())throw RpcError(-32602,"Expected session and sequence");sequence=u64(quantity(params[2]));if(!sequence||quantity(Int(std::to_string(sequence)))!=params[2].get<std::string>())throw RpcError(-32602,"Invalid admission sequence");}
    auto service=altair_;lock.unlock();
@@ -889,7 +892,7 @@ Json Rpc::one(const Json& request,const std::function<void()>& cancelled){
   else if(method=="nano_bellatrixReceive"||method=="nano_bellatrixStatus"||method=="nano_bellatrixSubmit"||method=="nano_bellatrixJob"||method=="nano_bellatrixCancel"||method=="nano_bellatrixForget"||method=="nano_bellatrixJobs"||method=="nano_bellatrixRotateSession"||method=="nano_bellatrixBlock"||method=="nano_bellatrixInventory"||method=="nano_bellatrixVote"||method=="nano_bellatrixVoteInventory"||method=="nano_bellatrixSlashing"||method=="nano_bellatrixSlashingInventory"||method=="nano_bellatrixExit"||method=="nano_bellatrixExitInventory"){
    if(!bellatrix_)throw RpcError(-32601,"Method not found");
    const auto count=method=="nano_bellatrixStatus"||method=="nano_bellatrixJobs"?1:method=="nano_bellatrixReceive"||method=="nano_bellatrixRotateSession"||method=="nano_bellatrixBlock"||method=="nano_bellatrixVote"||method=="nano_bellatrixSlashing"||method=="nano_bellatrixExit"?2:method=="nano_bellatrixSubmit"?4:3;arity(params,count,count);
-   if(network_token_.empty()||!params[0].is_string()||params[0].get<std::string>()!=network_token_)throw RpcError(-32001,"Unauthorized Bellatrix request");
+   if(!token_matches(network_token_,params[0]))throw RpcError(-32001,"Unauthorized Bellatrix request");
    uint64_t sequence=0;
    if(count>=3){if(!params[1].is_string()||!params[2].is_string())throw RpcError(-32602,"Expected session and sequence");sequence=u64(quantity(params[2]));if(!sequence||quantity(Int(std::to_string(sequence)))!=params[2].get<std::string>())throw RpcError(-32602,"Invalid admission sequence");}
    auto service=bellatrix_;lock.unlock();
@@ -911,7 +914,7 @@ Json Rpc::one(const Json& request,const std::function<void()>& cancelled){
   else if(method=="nano_capellaStatus"||method=="nano_capellaSubmit"||method=="nano_capellaJob"||method=="nano_capellaCancel"||method=="nano_capellaForget"||method=="nano_capellaJobs"||method=="nano_capellaRotateSession"||method=="nano_capellaExport"||method=="nano_capellaCatalogGeneration"||method=="nano_capellaCatalogAcquire"||method=="nano_capellaCatalogRelease"||method=="nano_capellaCatalogOpen"||method=="nano_capellaCatalogSeek"||method=="nano_capellaCatalogPage"||method=="nano_capellaCatalogClose"){
    if(!capella_||!capella_->reactor||!capella_->clock)throw RpcError(-32601,"Method not found");
    const size_t count=method=="nano_capellaCatalogAcquire"?4:method=="nano_capellaCatalogRelease"?3:method=="nano_capellaCatalogGeneration"?1:method=="nano_capellaStatus"||method=="nano_capellaJobs"?1:method=="nano_capellaRotateSession"||method=="nano_capellaCatalogOpen"||method=="nano_capellaCatalogClose"?2:method=="nano_capellaSubmit"||method=="nano_capellaCatalogSeek"||method=="nano_capellaCatalogPage"?4:3;arity(params,count,count);
-   if(network_token_.empty()||!params[0].is_string()||params[0].get<std::string>()!=network_token_)throw RpcError(-32001,"Unauthorized Capella request");
+   if(!token_matches(network_token_,params[0]))throw RpcError(-32001,"Unauthorized Capella request");
    auto runtime=capella_;lock.unlock();if(cancelled)cancelled();if(!runtime->clock->healthy())throw RpcError(-32603,"Capella clock unavailable");
    auto root=[](const Json& value){if(!value.is_string())throw RpcError(-32602,"Expected Capella root");const auto text=value.get<std::string>();const auto bytes=unhex(text);if(bytes.size()!=32||hex(bytes)!=text)throw RpcError(-32602,"Invalid Capella root");ConsensusRoot id{};std::copy(bytes.begin(),bytes.end(),id.begin());return id;};
    auto positive=[](const Json& value){const auto n=u64(quantity(value));if(!n||!value.is_string()||quantity(Int(std::to_string(n)))!=value.get<std::string>())throw RpcError(-32602,"Invalid Capella quantity");return n;};

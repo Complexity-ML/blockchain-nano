@@ -1,4 +1,5 @@
 #pragma once
+#include "../include/nano/test_hooks.hpp"
 #include "core.hpp"
 #include <sstream>
 #include <cstdlib>
@@ -36,7 +37,7 @@ class BlockDownload:public std::enable_shared_from_this<BlockDownload>{
      if(self->done_)return;
      if(!accepted.is_object()||accepted.value("transaction",Json())!=expected_index||accepted.value("offset",Json())!=expected_offset){self->finish(false);return;}
      self->index_=expected_index;self->offset_=expected_offset;++self->fragments_;
-     if(!self->envelope_.is_null()&&std::getenv("NANO_TEST_NETWORK_TRACE")&&(self->fragments_==1||self->fragments_==20))
+     if(!self->envelope_.is_null()&&nano::test_hook("NANO_TEST_NETWORK_TRACE")&&(self->fragments_==1||self->fragments_==20))
       std::cout<<Json{{"event","test-bft-fragment-progress"},{"height",self->height_},{"blockHash",self->hash_},{"fragments",self->fragments_},{"session",self->session_}}.dump()<<std::endl;
      // Existing inbound bulk admission allows four requests/second per peer;
      // leave room for its normal transaction inventory poll as well.

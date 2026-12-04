@@ -48,4 +48,4 @@ WORKDIR /var/lib/nano
 VOLUME ["/var/lib/nano"]
 EXPOSE 8545/tcp 30303/tcp
 ENTRYPOINT ["/usr/local/bin/nano"]
-CMD ["run", "/usr/local/share/nano/genesis/testnet.json", "/var/lib/nano/chain", "/etc/nano/node.json"]
+CMD ["run", "/usr/local/share/nano/genesis/mainnet.json", "/var/lib/nano/chain", "/etc/nano/node.json"]
