@@ -30,7 +30,10 @@ Le vérificateur prend l'ensemble de validateurs et leurs poids dans le registre
 - vote d'une autre hauteur ou d'un autre round ;
 - hash de bloc qui ne correspond pas aux signatures (mauvais parent) ;
 - signature invalide, signataire hors de l'ensemble, ou quorum de deux tiers non atteint ;
-- hauteur au-dessus du bout local.
+- hauteur au-dessus du bout local ;
+- `parentHash` ou `stateRoot` différents de l'en-tête certifié.
+
+Le certificat ne signe que `blockHash`. Pour un bloc canonique, `parentHash` et `stateRoot` sont comparés à l'en-tête stocké, qui correspond à ce hash (`headerFieldsVerified: true`). Pour un bloc en conflit, ces champs ne sont pas authentifiés (`headerFieldsVerified: false`) et ne doivent pas être utilisés.
 
 ## Redémarrage
 - À l'ouverture, le certificat du bout est revérifié contre le registre du parent. Le nœud refuse de démarrer s'il ne correspond pas.

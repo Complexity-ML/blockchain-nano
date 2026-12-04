@@ -145,7 +145,14 @@ Json Blockchain::verify_finality_proof(const Json& proof) const {
   if (!canonical)
     throw std::runtime_error("canonical block missing");
   const bool matches = hex(canonical->header.hash()) == block_hash;
+  // The certificate signs only blockHash. Header fields carried by the proof are
+  // authenticated by comparison with the canonical header that hashes to it; a
+  // conflicting block's fields cannot be bound without its full header.
+  if (matches && (text("parentHash") != hex(canonical->header.parent_hash) ||
+                  text("stateRoot") != hex(canonical->header.state_root)))
+    throw std::invalid_argument("finality proof header fields differ from the certified block");
   return {{"valid", true},
+          {"headerFieldsVerified", matches},
           {"canonical", matches},
           {"conflict", !matches},
           {"height", quantity(height)},
