@@ -36,13 +36,12 @@ jobs:
 
       - name: Build
         # The Makefile defaults to Homebrew paths; system packages live in standard locations here.
-        env:
-          CMAKE_C_COMPILER_LAUNCHER: ccache
-          CMAKE_CXX_COMPILER_LAUNCHER: ccache
+        # ccache wraps clang/clang++ through its symlink directory, which also covers the CMake sub-builds.
         run: |
-          export CCACHE_DIR="$HOME/.cache/ccache"
+          export PATH="/usr/lib/ccache:$PATH" CCACHE_DIR="$HOME/.cache/ccache"
+          ls -l /usr/lib/ccache/clang++
           ccache --zero-stats
-          make -j"$(nproc)" CXX="ccache clang++" PREFIX=/usr/local ICU_PREFIX=/usr/local
+          make -j"$(nproc)" CXX=clang++ PREFIX=/usr/local ICU_PREFIX=/usr/local
           ccache --show-stats
 
       - name: Smoke test
