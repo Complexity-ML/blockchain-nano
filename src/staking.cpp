@@ -38,6 +38,13 @@ ProofOfStake sync_staking_contract(const State& state,const Header& header,const
  if(limits.page_size){
   auto total_data=call(unhex("7071688a"));if(total_data.size()!=32)throw std::invalid_argument("invalid staking validator count");
   auto total=u64(integer(total_data));
+  if(limits.max_validators){
+   // The contract enforces the same bound at registration; a different or
+   // missing bound means the deployed bytecode is not the one this chain expects.
+   auto selector=keccak(Bytes{'M','A','X','_','V','A','L','I','D','A','T','O','R','S','(',')'});selector.resize(4);
+   auto bound=call(selector);if(bound.size()!=32||integer(bound)!=Int(std::to_string(limits.max_validators)))throw std::invalid_argument("staking contract registry bound differs from genesis");
+   if(total>limits.max_validators)throw std::invalid_argument("staking registry exceeds genesis bound");
+  }
   for(uint64_t start=0;start<total;){
    auto count=std::min(limits.page_size,total-start);
    auto page=call(concat(unhex("0d69c0c6"),concat(bytes(Int(std::to_string(start)),32),bytes(Int(std::to_string(count)),32))));
