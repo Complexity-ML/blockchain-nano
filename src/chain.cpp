@@ -229,7 +229,7 @@ void Blockchain::validate_uncles(const Block& block,const Int& now)const{
 }
 std::optional<std::string> Blockchain::selected_validator(uint64_t round)const{
  if(round&&!genesis_.bft_version)throw std::invalid_argument("round rotation requires BFT mode");
- auto selected=genesis_.pos_signature_version&&pos_.bootstrap&&pos_.validators().empty()?std::optional<std::string>(genesis_.bootstrap_validator):pos_.select(tip_.header.number,tip_.header.hash(),genesis_.bootstrap_validator);
+ auto selected=genesis_.pos_signature_version&&pos_.bootstrap&&pos_.validators().empty()?std::optional<std::string>(genesis_.bootstrap_validator):(genesis_.bootstrap_validator.empty()?pos_.select(tip_.header.number,tip_.header.hash()):pos_.select(tip_.header.number,tip_.header.hash(),genesis_.bootstrap_validator));
  if(!round||!selected)return selected;
  auto members=voting_set(pos_);std::sort(members.begin(),members.end(),[](const auto& a,const auto& b){return address(a.first)<address(b.first);});
  auto first=std::find_if(members.begin(),members.end(),[&](const auto& member){return address(member.first)==address(*selected);});
