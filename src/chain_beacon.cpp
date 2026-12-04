@@ -76,7 +76,7 @@ ForkCheckpointToken Blockchain::commit_beacon_checkpoint_with_blobs(const std::o
  static_assert(std::is_nothrow_move_assignable_v<Block>);
  static_assert(std::is_nothrow_move_assignable_v<std::optional<Block>>);
  auto token=store_.commit_execution_checkpoint_with_blobs(genesis_.chain_id,genesis_.block.header.hash(),expected,expected_tip,common_height,common_hash,suffix,snapshot,maximum_bytes,maximum_blocks,blobs,maximum_blocks,archive,retention);
- if(changed){state_=std::move(state);tip_=std::move(next);publish_pool();events_.swap(events);event_sequence_=sequence;audited_certified_tip_.reset();}
+ if(changed){state_=std::move(state);tip_=std::move(next);publish_pool();events_.swap(events);event_sequence_=sequence;audited_certified_tip_.reset();audited_journal_.reset();}
  beacon_finalized_=std::move(next_finalized);beacon_ready_=true;
  return token;
 }
