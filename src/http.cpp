@@ -369,7 +369,7 @@ struct HttpServer::Impl {
         beacon(std::move(beacon)), events(std::move(events)), simulations(maximum_queue_wait) {
     *drop_import_ack = host == "127.0.0.1" && nano::test_hook("NANO_TEST_DROP_BLOCK_IMPORT_ACK_ONCE") != nullptr;
     tcp::endpoint endpoint(asio::ip::make_address(host), port);
-    if ((rpc.requires_private_bind() || beacon || events) && !endpoint.address().is_loopback())
+    if ((rpc.requires_private_bind() || this->beacon || this->events) && !endpoint.address().is_loopback())
       throw std::invalid_argument("Altair internal RPC requires a loopback bind");
     acceptor.open(endpoint.protocol());
     acceptor.set_option(asio::socket_base::reuse_address(true));
