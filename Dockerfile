@@ -8,8 +8,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 ENV CC=clang CXX=clang++
 WORKDIR /src
 COPY cmake/ cmake/
-COPY scripts/build-libp2p.sh scripts/build-libp2p.sh
-RUN JOBS=${JOBS} sh scripts/build-libp2p.sh
+COPY cmake/build-libp2p.sh cmake/build-libp2p.sh
+RUN JOBS=${JOBS} sh cmake/build-libp2p.sh
 
 FROM dependencies AS builder
 ARG JOBS=2

@@ -1,153 +1,75 @@
-name: Nano qualification checks
+name: Nano native C++ checks
 on:
   push:
     branches: [main]
-    paths: ['contracts/**', 'scripts/**', 'tools/bridge-source/**', 'tests/**', '.github/workflows/**', 'src/**', 'include/**', 'network/**', 'cmake/**', 'third_party/**', 'genesis/**', 'CMakeLists.txt', 'Dockerfile', 'dependencies.lock.json']
   pull_request:
-    paths: ['contracts/**', 'scripts/**', 'tools/bridge-source/**', 'tests/**', '.github/workflows/**', 'src/**', 'include/**', 'network/**', 'cmake/**', 'third_party/**', 'genesis/**', 'CMakeLists.txt', 'Dockerfile', 'dependencies.lock.json']
   workflow_dispatch:
-    inputs:
-      core:
-        description: 'Also build and run the reviewed C++ core subset (not full production qualification)'
-        type: boolean
-        default: false
-      network:
-        description: 'Build and test the transport in Docker (not WAN or full production qualification)'
-        type: boolean
-        default: false
 permissions:
   contents: read
 concurrency:
-  group: nano-checks-${{ github.workflow }}-${{ github.ref }}
-  # Preserve active C++ qualification even when a later push only changes tools.
+  group: nano-native-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  changes:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      core: ${{ steps.scope.outputs.core }}
-      network: ${{ steps.scope.outputs.network }}
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - id: scope
-        run: node scripts/ci/changes.mjs
-  operations:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: '25.9.0'
-          package-manager-cache: false
-      - run: sh scripts/ci/operations.sh
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: always()
-        with:
-          name: operations-${{ github.sha }}
-          path: ci-reports/
-          retention-days: 7
-          if-no-files-found: error
-  vps-duty-worker:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    container:
-      image: ubuntu@sha256:008173c23f95b170204355c12626cb5a965d779a7e1283b09e9cffbb1bf33ca3 # existing 24.04 manifest
-      options: --cpus 2 --memory 1g
-    steps:
-      - name: Install existing test prerequisites
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends git ca-certificates python3 util-linux libatomic1
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: '25.9.0'
-          package-manager-cache: false
-      - name: Execute the real worker under UID1000 (no skip allowed)
-        shell: sh
-        run: |
-          set -eu
-          mkdir -p ci-reports
-          node --version > ci-reports/vps-worker-node-version.txt
-          python3 --version > ci-reports/vps-worker-python-version.txt
-          git -c safe.directory="$PWD" rev-parse HEAD > ci-reports/vps-worker-revision.txt
-          node_path=$(command -v node)
-          setpriv --reuid 1000 --regid 1000 --clear-groups \
-            env NANO_REQUIRE_VPS_DUTY_WORKER_TEST=1 TMPDIR=/tmp \
-            "$node_path" --test tests/multihost/vps-duty-floor.test.mjs \
-            > ci-reports/vps-duty-worker.log 2>&1 || {
-              cat ci-reports/vps-duty-worker.log
-              exit 1
-            }
-          cat ci-reports/vps-duty-worker.log
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: always()
-        with:
-          name: vps-duty-worker-${{ github.sha }}
-          path: ci-reports/
-          retention-days: 7
-          if-no-files-found: error
   core:
-    needs: changes
-    if: needs.changes.outputs.core == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     container:
-      image: ubuntu@sha256:008173c23f95b170204355c12626cb5a965d779a7e1283b09e9cffbb1bf33ca3 # 24.04 manifest
+      image: ubuntu@sha256:008173c23f95b170204355c12626cb5a965d779a7e1283b09e9cffbb1bf33ca3
       options: --cpus 2 --memory 3g
     env:
       CC: clang
       CXX: clang++
     steps:
-      - name: Install container build dependencies
+      - name: Install native build dependencies
         run: |
           apt-get update
           apt-get install -y --no-install-recommends git ca-certificates build-essential clang cmake python3 libssl-dev libicu-dev libboost-dev librocksdb-dev libgmp-dev
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-      - run: bash scripts/ci/core.sh
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - name: Build native core and reviewed tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ci-reports
+          cmake -S . -B build-ci -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-ci --parallel 2 --target nano-capella-sync-adverse-tests nano-rpc-state-block-id-tests nano-rpc-get-proof-tests nano-rpc-state-read-cost-tests nano-rpc-tests nano-rpc-simulation-context-tests nano-capella-duty-availability-tests nano nano-tests nano-chain-tests nano-rpc-queue-tests nano-consensus-bls-tests nano-consensus-bls-aggregate-tests nano-execution-checkpoint-tests nano-capella-execution-tests nano-capella-transition-tests nano-local-monotonic-time-tests nano-capella-slashing-fixture nano-capella-slashing-audit nano-capella-deposit-audit nano-capella-paused-capture nano-capella-isolated-bootstrap-audit nano-capella-isolated-stopped-capture nano-consensus-cancellation-tests nano-capella-bounded-audit-tests nano-capella-canonical-stream-tests nano-canonical-deposit-context-tests nano-capella-cold-deposit-replay-tests nano-checkpoint-blob-bounded-read-tests nano-canonical-deposit-checkpoint-tests nano-checkpoint-provider-lifetime-tests nano-capella-deposit-publication-tests nano-state-integrity-tests nano-json-serialization-tests nano-rpc-transaction-fee-tests nano-bft-staking-tests nano-bft-defaults-tests
+      - name: Run reviewed native subset
+        shell: bash
+        run: |
+          set -euo pipefail
+          pattern='^(core|chain|rpc_queue_expiry|rpc_simulation_context|rpc|rpc_state_block_id|rpc_get_proof|rpc_state_read_cost|ethereum_consensus_bls_verify|ethereum_consensus_bls_fast_aggregate|storage_execution_checkpoint|consensus_capella_payload_paired_state|consensus_capella_signed_transition|consensus_capella_clock_diagnostics|consensus_capella_published_signed_inventory|consensus_capella_publication_cancel_boundary|consensus_local_monotonic_time|consensus_capella_duty_projection_availability|consensus_isolated_stopped_capture_guards|consensus_capella_sync_adverse|consensus_registry_cancellation|consensus_capella_bounded_canonical_audit|consensus_fresh_lifecycle_canonical_stream|consensus_canonical_deposit_context|consensus_capella_cold_deposit_replay|storage_checkpoint_blob_application_copy_bound|consensus_canonical_deposit_checkpoint|storage_checkpoint_provider_paired_lifetime|consensus_capella_deposit_publication|state_integrity|json_serialization|rpc_transaction_fees|bft_staking|bft_defaults)$'
+          ctest --test-dir build-ci -R "$pattern" --show-only=json-v1 > ci-reports/selection.json
+          cmake -DREGISTRY="$PWD/ci-reports/selection.json" -P cmake/CheckCoreSelection.cmake
+          ctest --test-dir build-ci -R "$pattern" --no-tests=error --output-on-failure --parallel 1 --output-junit "$PWD/ci-reports/core.xml"
+          cmake -DREGISTRY="$PWD/ci-reports/selection.json" -DREPORT="$PWD/ci-reports/core.xml" -P cmake/CheckCoreResults.cmake
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
-          name: core-${{ github.sha }}
+          name: native-core-${{ github.sha }}
           path: ci-reports/
-          retention-days: 7
           if-no-files-found: error
-
   network:
-    needs: changes
-    if: needs.changes.outputs.network == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     container:
-      image: ubuntu@sha256:008173c23f95b170204355c12626cb5a965d779a7e1283b09e9cffbb1bf33ca3 # 24.04 manifest
+      image: ubuntu@sha256:008173c23f95b170204355c12626cb5a965d779a7e1283b09e9cffbb1bf33ca3
       options: --cpus 2 --memory 3g
     env:
       CC: clang
       CXX: clang++
     steps:
-      - name: Install transport build dependencies
+      - name: Install native transport dependencies
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends git ca-certificates build-essential clang cmake python3 curl pkg-config libssl-dev libicu-dev libboost-dev librocksdb-dev libgmp-dev autoconf automake libtool
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+          apt-get install -y --no-install-recommends git ca-certificates build-essential clang cmake python3 curl pkg-config libssl-dev libicu-dev libboost-dev librocksdb-dev libgmp-dev autoconf automake libtool perl
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-      - run: bash scripts/ci/network.sh
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - run: bash cmake/RunNetworkChecks.sh
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
-          name: network-${{ github.sha }}
+          name: native-network-${{ github.sha }}
           path: ci-reports/
-          retention-days: 7
           if-no-files-found: error

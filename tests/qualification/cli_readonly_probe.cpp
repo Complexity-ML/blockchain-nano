@@ -1,5 +1,5 @@
 #include "nano/chain.hpp"
-#include "tools/storage-maintenance/bootstrap-readonly-replica.hpp"
+#include "src/maintenance/bootstrap-readonly-replica.hpp"
 #include <rocksdb/db.h>
 #include <array>
 #include <chrono>

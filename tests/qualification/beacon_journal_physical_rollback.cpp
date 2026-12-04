@@ -1,6 +1,6 @@
 #include "nano/consensus_beacon_signer.hpp"
 #include "nano/consensus_beacon_journal_auth.hpp"
-#include "../../tools/storage-maintenance/bootstrap-readonly-replica.hpp"
+#include "../../src/maintenance/bootstrap-readonly-replica.hpp"
 #include "ckzg/blst/bindings/blst.h"
 #include <openssl/crypto.h>
 #include <algorithm>

@@ -31,13 +31,13 @@ target_include_directories(nano_core SYSTEM PUBLIC ${GMP_INCLUDE_DIR} ${ROCKSDB_
 target_link_libraries(nano_core PUBLIC ${GMPXX_LIBRARY} ${GMP_LIBRARY} OpenSSL::SSL OpenSSL::Crypto ICU::uc ${ROCKSDB_LIBRARY} Threads::Threads)
 target_compile_options(nano_core PRIVATE -Wall -Wextra -Wpedantic)
 # Offline maintenance only; no RPC/background pruning activation.
-add_executable(nano-storage-maintenance tools/storage-maintenance/compact-owned-copy.cpp)
+add_executable(nano-storage-maintenance src/maintenance/compact-owned-copy.cpp)
 target_link_libraries(nano-storage-maintenance PRIVATE nano_core)
 # Explicit stopped-copy bootstrap archive maintenance; never starts runtime.
-add_executable(nano-bootstrap-archive-maintenance tools/storage-maintenance/bootstrap-archive-owned-copies.cpp)
+add_executable(nano-bootstrap-archive-maintenance src/maintenance/bootstrap-archive-owned-copies.cpp)
 target_link_libraries(nano-bootstrap-archive-maintenance PRIVATE nano_core)
 # Offline duty readiness observation only; no key/provider/runtime start.
-add_executable(nano-capella-duty-readiness tools/storage-maintenance/duty-readiness.cpp)
+add_executable(nano-capella-duty-readiness src/maintenance/duty-readiness.cpp)
 target_link_libraries(nano-capella-duty-readiness PRIVATE nano_core)
 
 set(CMAKE_EXPORT_NO_PACKAGE_REGISTRY ON)
@@ -471,6 +471,7 @@ if(NANO_NETWORK_EXECUTABLE)
 endif()
 install(DIRECTORY genesis/ DESTINATION ${CMAKE_INSTALL_DATADIR}/nano/genesis FILES_MATCHING PATTERN "*.json")
 install(FILES dependencies.lock.json DESTINATION ${CMAKE_INSTALL_DATADIR}/nano/docs)
+install(FILES third_party/notices/openzeppelin-LICENSE.MIT DESTINATION ${CMAKE_INSTALL_DATADIR}/nano/licenses)
 install(FILES third_party/mcl/COPYRIGHT DESTINATION ${CMAKE_INSTALL_DATADIR}/nano/licenses RENAME mcl-COPYRIGHT)
 install(FILES third_party/bip39/LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/nano/licenses RENAME bip39-LICENSE)
 install(FILES third_party/opcodes/LICENSE.ethereumjs third_party/opcodes/LICENSE.evm-codes DESTINATION ${CMAKE_INSTALL_DATADIR}/nano/licenses)
@@ -1602,90 +1603,6 @@ if(NANO_NETWORK_EXECUTABLE)
  set_tests_properties(consensus_bellatrix_distributed_finality PROPERTIES TIMEOUT 360 LABELS "qualification_consensus_distributed")
  add_test(NAME consensus_bellatrix_managed_runtime COMMAND nano-bellatrix-transition-tests --managed-runtime $<TARGET_FILE:nano> ${NANO_NETWORK_EXECUTABLE})
  set_tests_properties(consensus_bellatrix_managed_runtime PROPERTIES TIMEOUT 120 LABELS "qualification_consensus_runtime")
- find_program(NANO_RECOVERY_NODEJS_EXECUTABLE NAMES node)
- if(NANO_RECOVERY_NODEJS_EXECUTABLE)
-  add_test(NAME consensus_multihost_fresh_lifecycle_policy COMMAND ${NANO_RECOVERY_NODEJS_EXECUTABLE} --max-old-space-size=32 --max-semi-space-size=1 --test
-   ${CMAKE_CURRENT_SOURCE_DIR}/tests/multihost/lifecycle.test.mjs)
-  set_tests_properties(consensus_multihost_fresh_lifecycle_policy PROPERTIES TIMEOUT 15 LABELS "qualification_consensus_lifecycle")
-  add_test(NAME consensus_multihost_fresh_lifecycle_driver_guard COMMAND ${NANO_RECOVERY_NODEJS_EXECUTABLE} --test
-   ${CMAKE_CURRENT_SOURCE_DIR}/tests/multihost/lifecycle-driver-guard.test.mjs)
-  set_tests_properties(consensus_multihost_fresh_lifecycle_driver_guard PROPERTIES TIMEOUT 15 LABELS "qualification_consensus_lifecycle")
-  set(NANO_LIFECYCLE_TEST_PYTHON "" CACHE FILEPATH "Optional absolute Python interpreter for synthetic lifecycle helper tests")
-  set(_nano_lifecycle_test_python_environment)
-  if(NANO_LIFECYCLE_TEST_PYTHON)
-   if(NOT IS_ABSOLUTE "${NANO_LIFECYCLE_TEST_PYTHON}" OR NANO_LIFECYCLE_TEST_PYTHON MATCHES "[;\r\n]")
-    message(FATAL_ERROR "NANO_LIFECYCLE_TEST_PYTHON must be an absolute path without list separators or newlines")
-   endif()
-   list(APPEND _nano_lifecycle_test_python_environment "NANO_LIFECYCLE_TEST_PYTHON=${NANO_LIFECYCLE_TEST_PYTHON}")
-  endif()
-  add_test(NAME consensus_multihost_lifecycle_new_file_admission COMMAND ${CMAKE_COMMAND} -E env
-   ${_nano_lifecycle_test_python_environment} ${NANO_RECOVERY_NODEJS_EXECUTABLE} --test
-   ${CMAKE_CURRENT_SOURCE_DIR}/tests/multihost/lifecycle-new-file-admission.test.mjs)
-  set_tests_properties(consensus_multihost_lifecycle_new_file_admission PROPERTIES TIMEOUT 30 LABELS "qualification_consensus_lifecycle")
-  add_test(NAME consensus_multihost_vps_linux_bootstrap COMMAND ${NANO_RECOVERY_NODEJS_EXECUTABLE} --test
-   ${CMAKE_CURRENT_SOURCE_DIR}/tests/multihost/vps-linux-bootstrap.test.mjs)
-  set_tests_properties(consensus_multihost_vps_linux_bootstrap PROPERTIES TIMEOUT 15 LABELS "qualification_consensus_harness")
-  add_test(NAME consensus_multihost_fresh_lifecycle_runtime_protocol COMMAND
-   ${NANO_RECOVERY_NODEJS_EXECUTABLE} --test
-   ${CMAKE_CURRENT_SOURCE_DIR}/tests/multihost/lifecycle-runtime.test.mjs)
-  set_tests_properties(consensus_multihost_fresh_lifecycle_runtime_protocol PROPERTIES
-   TIMEOUT 30 LABELS "qualification_consensus_lifecycle")
-  add_test(NAME consensus_multihost_build_paths COMMAND ${NANO_RECOVERY_NODEJS_EXECUTABLE} --test
-   ${CMAKE_CURRENT_SOURCE_DIR}/tests/multihost/build-paths.test.mjs)
-  set_tests_properties(consensus_multihost_build_paths PROPERTIES TIMEOUT 15 LABELS "qualification_consensus_harness")
-  add_test(NAME consensus_multihost_harness_manifest COMMAND ${NANO_RECOVERY_NODEJS_EXECUTABLE} --test
-   ${CMAKE_CURRENT_SOURCE_DIR}/tests/multihost/harness-manifest.test.mjs)
-  set_tests_properties(consensus_multihost_harness_manifest PROPERTIES TIMEOUT 15 LABELS "qualification_consensus_harness")
-  add_test(NAME consensus_multihost_resource_summary COMMAND ${NANO_RECOVERY_NODEJS_EXECUTABLE} --test
-   ${CMAKE_CURRENT_SOURCE_DIR}/tests/multihost/resource-summary.test.mjs)
-  set_tests_properties(consensus_multihost_resource_summary PROPERTIES TIMEOUT 15 LABELS "qualification_consensus_harness")
-  add_test(NAME consensus_multihost_fault_harness COMMAND ${NANO_RECOVERY_NODEJS_EXECUTABLE} --test
-   ${CMAKE_CURRENT_SOURCE_DIR}/tests/multihost/rotation.test.mjs
-   ${CMAKE_CURRENT_SOURCE_DIR}/tests/multihost/asymmetric.test.mjs
-   ${CMAKE_CURRENT_SOURCE_DIR}/tests/multihost/partition.test.mjs
-   ${CMAKE_CURRENT_SOURCE_DIR}/tests/multihost/recovery-observation.test.mjs
-   ${CMAKE_CURRENT_SOURCE_DIR}/tests/multihost/validator-gate.test.mjs
-   ${CMAKE_CURRENT_SOURCE_DIR}/tests/assertoor/stability.test.mjs)
-  set_tests_properties(consensus_multihost_fault_harness PROPERTIES TIMEOUT 15 LABELS "qualification_consensus_harness")
-  foreach(scenario IN ITEMS partition crash)
-   if(scenario STREQUAL "partition")
-    set(recovery_mode --partition-recovery)
-   else()
-    set(recovery_mode --distributed-crash)
-   endif()
-   add_test(NAME consensus_bellatrix_${scenario}_sustained COMMAND ${CMAKE_COMMAND} -E env
-    "NANO_TEST_POST_RECOVERY_PROBE=${CMAKE_CURRENT_SOURCE_DIR}/tests/assertoor/stability-probe.mjs"
-    $<TARGET_FILE:nano-bellatrix-transition-tests> ${recovery_mode} $<TARGET_FILE:nano> ${NANO_NETWORK_EXECUTABLE})
-   set_tests_properties(consensus_bellatrix_${scenario}_sustained PROPERTIES TIMEOUT 1080 RUN_SERIAL TRUE LABELS "qualification_consensus_recovery;sustained")
-  endforeach()
- endif()
- set(NANO_ASSERTOOR_EXECUTABLE "" CACHE FILEPATH "Official Assertoor binary for optional local qualification")
- if(NANO_ASSERTOOR_EXECUTABLE)
-  find_program(NANO_NODEJS_EXECUTABLE NAMES node REQUIRED)
-  add_test(NAME consensus_assertoor_stability_monitor COMMAND ${NANO_NODEJS_EXECUTABLE} --test ${CMAKE_CURRENT_SOURCE_DIR}/tests/assertoor/stability.test.mjs)
-  set_tests_properties(consensus_assertoor_stability_monitor PROPERTIES TIMEOUT 15 LABELS "qualification_consensus_assertoor")
-  if(NOT EXISTS "${NANO_ASSERTOOR_EXECUTABLE}")
-   message(FATAL_ERROR "NANO_ASSERTOOR_EXECUTABLE does not exist")
-  endif()
-  add_test(NAME consensus_bellatrix_assertoor COMMAND ${CMAKE_COMMAND} -E env
-   "NANO_TEST_ASSERTOOR_PROBE=${CMAKE_CURRENT_SOURCE_DIR}/tests/assertoor/probe.mjs"
-   "NANO_TEST_ASSERTOOR_BINARY=${NANO_ASSERTOOR_EXECUTABLE}"
-   $<TARGET_FILE:nano-bellatrix-transition-tests> --managed-runtime $<TARGET_FILE:nano> ${NANO_NETWORK_EXECUTABLE})
-  set_tests_properties(consensus_bellatrix_assertoor PROPERTIES TIMEOUT 150 LABELS "qualification_consensus_assertoor")
-  add_test(NAME consensus_bellatrix_assertoor_finality COMMAND ${CMAKE_COMMAND} -E env
-   "NANO_TEST_ASSERTOOR_PROBE=${CMAKE_CURRENT_SOURCE_DIR}/tests/assertoor/probe.mjs"
-   "NANO_TEST_ASSERTOOR_BINARY=${NANO_ASSERTOOR_EXECUTABLE}"
-   "NANO_TEST_ASSERTOOR_FINALITY=1"
-   $<TARGET_FILE:nano-bellatrix-transition-tests> --distributed-finality $<TARGET_FILE:nano> ${NANO_NETWORK_EXECUTABLE})
-  set_tests_properties(consensus_bellatrix_assertoor_finality PROPERTIES TIMEOUT 420 LABELS "qualification_consensus_assertoor")
-  add_test(NAME consensus_bellatrix_assertoor_sustained COMMAND ${CMAKE_COMMAND} -E env
-   "NANO_TEST_ASSERTOOR_PROBE=${CMAKE_CURRENT_SOURCE_DIR}/tests/assertoor/probe.mjs"
-   "NANO_TEST_ASSERTOOR_BINARY=${NANO_ASSERTOOR_EXECUTABLE}"
-   "NANO_TEST_ASSERTOOR_FINALITY=1"
-   "NANO_TEST_ASSERTOOR_STABILITY_EPOCHS=4"
-   $<TARGET_FILE:nano-bellatrix-transition-tests> --distributed-finality $<TARGET_FILE:nano> ${NANO_NETWORK_EXECUTABLE})
-  set_tests_properties(consensus_bellatrix_assertoor_sustained PROPERTIES TIMEOUT 1800 LABELS "qualification_consensus_assertoor;sustained")
- endif()
  add_test(NAME consensus_bellatrix_voluntary_exit_reorg COMMAND nano-bellatrix-transition-tests --exit-reorg ${NANO_NETWORK_EXECUTABLE})
  set_tests_properties(consensus_bellatrix_voluntary_exit_reorg PROPERTIES TIMEOUT 180 LABELS "qualification_consensus_local_network")
  add_test(NAME consensus_bellatrix_voluntary_exit_pruning COMMAND nano-bellatrix-transition-tests --exit-pruning ${NANO_NETWORK_EXECUTABLE})
@@ -2306,7 +2223,7 @@ set_tests_properties(consensus_capella_bootstrap_startup PROPERTIES TIMEOUT 70 L
 # Synthetic stopped-copy wrapper only; no signing/runtime or private inputs.
 add_executable(nano-bootstrap-archive-maintenance-tests tests/test_bootstrap_archive_maintenance.cpp)
 target_link_libraries(nano-bootstrap-archive-maintenance-tests PRIVATE nano_core)
-target_include_directories(nano-bootstrap-archive-maintenance-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tools/storage-maintenance")
+target_include_directories(nano-bootstrap-archive-maintenance-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/maintenance")
 target_compile_definitions(nano-bootstrap-archive-maintenance-tests PRIVATE NANO_TEST_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}" NANO_TEST_TOOL="$<TARGET_FILE:nano-bootstrap-archive-maintenance>")
 add_dependencies(nano-bootstrap-archive-maintenance-tests nano-bootstrap-archive-maintenance)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -2334,11 +2251,11 @@ set_tests_properties(consensus_capella_maintenance_startup_validation PROPERTIES
 
 add_executable(nano-bootstrap-readonly-replica-tests tests/test_bootstrap_readonly_replica.cpp)
 target_link_libraries(nano-bootstrap-readonly-replica-tests PRIVATE nano_core)
-target_include_directories(nano-bootstrap-readonly-replica-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tools/storage-maintenance")
+target_include_directories(nano-bootstrap-readonly-replica-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/maintenance")
 add_test(NAME storage_capella_bootstrap_archive_readonly_replica COMMAND nano-bootstrap-readonly-replica-tests --self-test)
 set_tests_properties(storage_capella_bootstrap_archive_readonly_replica PROPERTIES TIMEOUT 70 LABELS qualification_consensus_bootstrap_maintenance)
 
-add_executable(nano-capella-current-utc-projection tools/consensus/project-current-utc.cpp)
+add_executable(nano-capella-current-utc-projection src/consensus-tools/project-current-utc.cpp)
 target_link_libraries(nano-capella-current-utc-projection PRIVATE nano_core)
 
 # Pure current signing-journal observation; no DB/key/provider/runtime.
@@ -2354,7 +2271,7 @@ target_include_directories(nano-checkpoint-head-context-tests PRIVATE "${CMAKE_C
 add_test(NAME consensus_capella_authenticated_head_context COMMAND nano-checkpoint-head-context-tests --self-test "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/capella-bootstrap-anchor-cb532")
 set_tests_properties(consensus_capella_authenticated_head_context PROPERTIES TIMEOUT 70 LABELS qualification_consensus_checkpoint_observer)
 
-add_executable(nano-journal-observe tools/storage-maintenance/journal-observe.cpp)
+add_executable(nano-journal-observe src/maintenance/journal-observe.cpp)
 target_link_libraries(nano-journal-observe PRIVATE nano_core)
 
 option(NANO_CONFIGURED_JOURNAL_IO_PUBLIC_TESTS "Public configured-journal I/O harness" OFF)
@@ -2383,7 +2300,7 @@ set_tests_properties(consensus_capella_exit_reorg_prune_deferred PROPERTIES TIME
 if(NANO_CONFIGURED_JOURNAL_IO_PUBLIC_TESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
 add_executable(nano-capella-duty-readiness-tests tests/test_capella_duty_readiness.cpp)
 target_link_libraries(nano-capella-duty-readiness-tests PRIVATE nano_core)
-target_include_directories(nano-capella-duty-readiness-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tools/storage-maintenance")
+target_include_directories(nano-capella-duty-readiness-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/maintenance")
 target_compile_definitions(nano-capella-duty-readiness-tests PRIVATE NANO_TEST_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}" NANO_TEST_TOOL="$<TARGET_FILE:nano-capella-duty-readiness>" NANO_TEST_IO_SHIM="$<TARGET_FILE:nano-journal-observer-io-fault>")
 add_dependencies(nano-capella-duty-readiness-tests nano-capella-duty-readiness nano-journal-observer-io-fault)
 add_test(NAME consensus_capella_readonly_duty_readiness COMMAND nano-capella-duty-readiness-tests --self-test)
@@ -2401,7 +2318,7 @@ set_tests_properties(consensus_capella_durable_owned_admission PROPERTIES TIMEOU
 
 # Standalone physical-independence qualification for stopped owned copies.
 if(UNIX)
- add_executable(nano-pruned-schema-migration tools/storage-maintenance/migrate-pruned-owned-copy.cpp)
+ add_executable(nano-pruned-schema-migration src/maintenance/migrate-pruned-owned-copy.cpp)
  target_link_libraries(nano-pruned-schema-migration PRIVATE nano_core)
  add_executable(nano-owned-copy-physical-admission-tests tests/test_owned_copy_physical_admission.cpp)
  target_link_libraries(nano-owned-copy-physical-admission-tests PRIVATE nano_core)

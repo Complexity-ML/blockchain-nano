@@ -2,7 +2,7 @@
 #include "../support/durable_owned_fixture.hpp"
 #include "nano/consensus_beacon_journal_auth.hpp"
 #include "nano/consensus_capella_audit.hpp"
-#include "../../tools/storage-maintenance/bootstrap-readonly-replica.hpp"
+#include "../../src/maintenance/bootstrap-readonly-replica.hpp"
 #include <csignal>
 #include <optional>
 #include <map>
