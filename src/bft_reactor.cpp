@@ -1,5 +1,6 @@
 #include "nano/bft_reactor.hpp"
 #include "nano/block_auth.hpp"
+#include "nano/slashing_evidence.hpp"
 namespace nano {
 namespace {
 // Retry rounds must leave time for bounded proposal transfer and validation.
@@ -9,6 +10,12 @@ std::chrono::seconds proposal_wait(uint64_t round){return std::chrono::seconds(r
 BftReactor::BftReactor(Blockchain& chain,const std::filesystem::path& journal,Bytes key)
  :chain_(chain),journal_(journal),key_(std::move(key)),signer_(public_address(public_key(key_))){
  if(chain.genesis().bft_version!=1)throw std::invalid_argument("reactor requires BFT genesis version 1");
+ // Votes are fenced in the journal, block signatures in the chain database.
+ // Align both to the higher fence, so a database that lost or never got its
+ // fence (fresh, replaced or partially restored) cannot sign below it.
+ auto chain_fence=chain.store().signing_fence(),journal_fence=journal_.signing_fence();
+ auto fence=std::max(chain_fence.value_or(0),journal_fence.value_or(0));
+ if(fence){chain.raise_signing_fence(fence);journal_.raise_signing_fence(fence);}
 }
 void BftReactor::remember_vote(const FinalityVote& vote){
  auto slot=std::make_pair(static_cast<unsigned>(vote.step),address(vote.validator));
@@ -23,6 +30,7 @@ void BftReactor::remember_vote(const FinalityVote& vote){
 void BftReactor::ensure_round(ConsensusRound::Clock::time_point now){
  if(round_&&parent_==chain_.tip().header.hash())return;
  round_.reset();outbound_.clear();outbound_slots_.clear();previous_=nullptr;previous_proposal_.reset();parent_=chain_.tip().header.hash();
+ recorded_equivocations_.clear(); // New height: earlier slots can no longer recur.
  // Registration/removal is derived from certified state. A configured key
  // outside that set is an observer, not a failing or unauthorized voter.
  auto members=chain_.voting_set();
@@ -114,10 +122,25 @@ void BftReactor::receive(const Json& envelope,ConsensusRound::Clock::time_point 
  for(const auto& wire:message.at("votes")){
   const auto& text=wire.get_ref<const std::string&>();
   auto vote=decode_vote_message(text,chain_.voting_set(),chain_.genesis().chain_id,chain_.genesis().block.header.hash(),u64(Int(chain_.tip().header.number+1)),round_->round());
-  round_->receive(text,now);
+  auto reception=round_->receive(text,now);
   // Retain only the first validated vote for each member/step. Equivocation
-  // evidence stays in the collector and never expands gossip memory.
+  // evidence is persisted separately and never expands gossip memory.
   remember_vote(vote);
+  if(reception==VoteReception::equivocation)record_equivocations();
  }
+}
+void BftReactor::record_equivocations(){
+ // Bounded by evidence_capacity; a full store keeps older evidence rather than
+ // failing consensus. Both votes were verified by the collector.
+ for(const auto& [first,second]:round_->equivocations()){
+  auto slot=std::make_tuple(first.height,first.round,static_cast<unsigned>(first.step),address(first.validator));
+  if(recorded_equivocations_.contains(slot))continue;
+  auto evidence=double_vote_evidence_json({first,second},chain_.genesis().chain_id,chain_.genesis().block.header.hash());
+  journal_.record_double_vote(first.validator,first.height,evidence,chain_.genesis().chain_id,chain_.genesis().block.header.hash(),evidence_capacity);
+  recorded_equivocations_.insert(std::move(slot)); // after durable handling; retried if it threw
+ }
+}
+std::vector<Json> BftReactor::double_vote_evidence(size_t limit)const{
+ return journal_.double_vote_evidence(chain_.genesis().chain_id,chain_.genesis().block.header.hash(),std::min(limit,evidence_capacity));
 }
 }

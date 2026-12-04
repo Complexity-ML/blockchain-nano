@@ -3,6 +3,7 @@
 #include "finality.hpp"
 #include <filesystem>
 #include <mutex>
+#include <atomic>
 #include <functional>
 namespace rocksdb { class DB; class WriteBatch; }
 namespace nano {
@@ -31,6 +32,8 @@ struct CheckpointDepositLocatorRecord {
 struct SerializedExecutionState {bool canonical=false;std::optional<std::string> encoded;};
 struct ForkCheckpointRecord {ForkCheckpointToken token;std::string snapshot;};
 class ChainStore {
+ static inline std::atomic<uint64_t> next_instance_id_{1};
+ const uint64_t instance_id_=next_instance_id_.fetch_add(1,std::memory_order_relaxed);
  friend class BeaconSigningJournal;
  friend class AltairDurableReactor;
  friend class BellatrixDurableReactor;
@@ -69,6 +72,16 @@ public:
  // ReadOnly: offline inspection, no creation, migration, WAL flush or writes.
  // ReadWriteExisting: exclusive maintenance open, no creation or initialization.
  explicit ChainStore(const std::filesystem::path& path,OpenMode mode=OpenMode::ReadWrite);
+ // Unique for the process lifetime and never reused, unlike the object's
+ // address: a reopened or replacement store always gets a new value.
+ uint64_t instance_id() const {return instance_id_;}
+ // Restore fence: no vote or block signature at a height <= fence. Set by a
+ // verified restore so a node cannot sign where an earlier copy of its key
+ // may already have signed. Only ever raised, never lowered or removed.
+ void raise_signing_fence(uint64_t height);
+ std::optional<uint64_t> signing_fence() const;
+ // Consistent RocksDB checkpoint of this database into a new directory.
+ void checkpoint_to(const std::filesystem::path& directory) const;
  ~ChainStore();
  // Authoritative opened database locator; read-only, no layout or DB mutation.
  std::filesystem::path directory() const;
@@ -160,6 +173,12 @@ public:
  std::optional<Block> voting_proposal(const std::string& validator,uint64_t height,const Bytes& block_hash,const Int& chain_id,const Bytes& genesis_hash) const;
  std::optional<VoteLock> voting_lock(const std::string& validator,const Int& chain_id,const Bytes& genesis_hash) const;
  std::optional<VotingPosition> voting_position(const std::string& validator,const Int& chain_id,const Bytes& genesis_hash) const;
+ // Durable double-vote evidence, one record per validator and height (the
+ // contract penalizes a height once). Returns false for a duplicate or when
+ // `limit` records are already stored; never overwrites a stored record.
+ bool record_double_vote(const std::string& validator,uint64_t height,const Json& evidence,const Int& chain_id,const Bytes& genesis_hash,size_t limit);
+ // Stored evidence in (validator, height) order, at most `limit` records.
+ std::vector<Json> double_vote_evidence(const Int& chain_id,const Bytes& genesis_hash,size_t limit) const;
  void advance_voting_height(const std::string& validator,uint64_t height,uint64_t round,const Bytes& block_hash,const std::vector<FinalityVote>& certificate,const VotingSet& current_set,const VotingSet& next_set,const Int& chain_id,const Bytes& genesis_hash);
  void reserve_consensus_vote(const FinalityVote& vote,const VotingSet& validators,const std::vector<FinalityVote>& justification,const Int& chain_id,const Bytes& genesis_hash,const Block* proposal=nullptr);
  void reserve_vote(const FinalityVote& vote,const Int& chain_id,const Bytes& genesis_hash);

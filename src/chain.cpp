@@ -45,9 +45,14 @@ Genesis Genesis::from_json(const Json& data){
  }
  if(config.contains("stakingQueryRules")){
   const auto& rules=config.at("stakingQueryRules");
-  if(!rules.is_object()||!rules.contains("version")||!rules.at("version").is_number_integer()||(rules.at("version")!=1&&rules.at("version")!=2)||!g.pos_signature_version||g.staking_contract.empty())throw std::invalid_argument("stakingQueryRules requires supported version and signed staking");
-  if(rules.size()!=(rules.at("version")==1?3:4))throw std::invalid_argument("unexpected staking query fields");
-  if(rules.at("version")==2){if(!rules.contains("pageSize")||!rules.at("pageSize").is_number_integer())throw std::invalid_argument("pageSize must be integer");g.staking_query_limits.page_size=u64(quantity(rules.at("pageSize")));if(!g.staking_query_limits.page_size)throw std::invalid_argument("pageSize must be positive");}
+  if(!rules.is_object()||!rules.contains("version")||!rules.at("version").is_number_integer()||(rules.at("version")!=1&&rules.at("version")!=2&&rules.at("version")!=3)||!g.pos_signature_version||g.staking_contract.empty())throw std::invalid_argument("stakingQueryRules requires supported version and signed staking");
+  if(rules.size()!=(rules.at("version")==1?3:rules.at("version")==2?4:5))throw std::invalid_argument("unexpected staking query fields");
+  if(rules.at("version")==3){
+   if(!rules.contains("maxValidators")||!rules.at("maxValidators").is_number_integer())throw std::invalid_argument("maxValidators must be integer");
+   g.staking_query_limits.max_validators=u64(quantity(rules.at("maxValidators")));
+   if(!g.staking_query_limits.max_validators||g.staking_query_limits.max_validators>100000)throw std::invalid_argument("maxValidators must be 1 to 100000");
+  }
+  if(rules.at("version")>=2){if(!rules.contains("pageSize")||!rules.at("pageSize").is_number_integer())throw std::invalid_argument("pageSize must be integer");g.staking_query_limits.page_size=u64(quantity(rules.at("pageSize")));if(!g.staking_query_limits.page_size)throw std::invalid_argument("pageSize must be positive");}
   for(const char* field:{"perCallGas","syncGas"})if(!rules.contains(field)||!rules.at(field).is_number_integer())throw std::invalid_argument("staking query gas must be integer");
   g.staking_query_limits.per_call_gas=u64(quantity(rules.at("perCallGas")));g.staking_query_limits.sync_gas=u64(quantity(rules.at("syncGas")));g.staking_query_limits.validate();g.staking_query_version=rules.at("version").get<unsigned>();
  }
@@ -85,7 +90,8 @@ Genesis Genesis::from_json(const Json& data){
  if(g.pos_signature_version){const std::string domain="Nano/PoS/Genesis";h.extra_data=keccak(Rlp(std::vector<Rlp>{Rlp(Bytes(domain.begin(),domain.end())),Rlp(Int(g.pos_signature_version)),Rlp(g.chain_id),Rlp(unhex(g.bootstrap_validator)),Rlp(g.staking_contract.empty()?Bytes():unhex(g.staking_contract)),Rlp(h.extra_data)}).encode());}
  if(g.consensus_rules_version){const std::string domain="Nano/Consensus/Rules";h.extra_data=keccak(Rlp(std::vector<Rlp>{Rlp(Bytes(domain.begin(),domain.end())),Rlp(Int(1)),Rlp(g.minimum_block_interval),Rlp(g.maximum_future_drift),Rlp(g.minimum_gas_limit),Rlp(h.extra_data)}).encode());}
  if(g.staking_query_version){const std::string domain="Nano/Staking/QueryRules";h.extra_data=keccak(Rlp(std::vector<Rlp>{Rlp(Bytes(domain.begin(),domain.end())),Rlp(Int(g.staking_query_version)),Rlp(Int(std::to_string(g.staking_query_limits.per_call_gas))),Rlp(Int(std::to_string(g.staking_query_limits.sync_gas))),Rlp(h.extra_data)}).encode());}
- if(g.staking_query_version==2){const std::string domain="Nano/Staking/Pagination";h.extra_data=keccak(Rlp(std::vector<Rlp>{Rlp(Bytes(domain.begin(),domain.end())),Rlp(Int(std::to_string(g.staking_query_limits.page_size))),Rlp(h.extra_data)}).encode());}
+ if(g.staking_query_version>=2){const std::string domain="Nano/Staking/Pagination";h.extra_data=keccak(Rlp(std::vector<Rlp>{Rlp(Bytes(domain.begin(),domain.end())),Rlp(Int(std::to_string(g.staking_query_limits.page_size))),Rlp(h.extra_data)}).encode());}
+ if(g.staking_query_version==3){const std::string domain="Nano/Staking/RegistryBound";h.extra_data=keccak(Rlp(std::vector<Rlp>{Rlp(Bytes(domain.begin(),domain.end())),Rlp(Int(std::to_string(g.staking_query_limits.max_validators))),Rlp(h.extra_data)}).encode());}
  if(g.bft_version){const std::string domain="Nano/BFT/Rules";h.extra_data=keccak(Rlp(std::vector<Rlp>{Rlp(Bytes(domain.begin(),domain.end())),Rlp(Int(g.bft_version)),Rlp(h.extra_data)}).encode());}
  if(g.evm_revision==EvmRevision::Paris||g.evm_revision==EvmRevision::Shanghai){const std::string domain=g.evm_revision==EvmRevision::Paris?"Nano/EVM/Paris/v1":"Nano/EVM/Shanghai/v1";h.extra_data=keccak(Rlp(std::vector<Rlp>{Rlp(Bytes(domain.begin(),domain.end())),Rlp(h.extra_data)}).encode());}
  h.encode();return g;
@@ -168,7 +174,7 @@ bool Blockchain::restore(const Int& number,const Bytes& expected_hash){
  std::lock_guard lock(mutex_);auto block=store_.block_by_number(number);if(!block||block->header.hash()!=expected_hash)return false;
  auto state=store_.state_at(number);if(!state)throw std::runtime_error("snapshot state unavailable");
  auto registry=pos_;if(genesis_.consensus=="pos"){auto saved=store_.consensus_at(number);if(!saved)throw std::runtime_error("snapshot validator registry unavailable");registry=ProofOfStake::from_json(*saved);}
- audited_certified_tip_.reset();store_.rewind(number);state_=std::move(*state);tip_=std::move(*block);pos_=std::move(registry);pool_.clear();events_.clear();emit("reset",nullptr);return true;
+ audited_certified_tip_.reset();audited_journal_.reset();store_.rewind(number);state_=std::move(*state);tip_=std::move(*block);pos_=std::move(registry);pool_.clear();events_.clear();emit("reset",nullptr);return true;
 }
 Block Blockchain::tip()const{std::lock_guard lock(mutex_);require_execution_ready_locked();return tip_;}
 Header Blockchain::tip_header()const{std::lock_guard lock(mutex_);require_execution_ready_locked();return tip_.header;}
@@ -342,13 +348,22 @@ void Blockchain::recover_voting_progress(ChainStore& journal,const std::string& 
  // Reopened or otherwise unverified prefixes require a complete audit. Within
  // this process only verified, durably committed certificates extend that proof.
  if(!audited_certified_tip_||*audited_certified_tip_!=tip_.header.hash()){
-  audited_certified_tip_.reset();auto verified=audit_locked();
+  audited_certified_tip_.reset();audited_journal_.reset();auto verified=audit_locked();
   if(quantity(verified.at("certifiedBlocks"))!=tip_.header.number)throw std::runtime_error("voting recovery requires fully certified canonical history");
   audited_certified_tip_=tip_.header.hash();
  }
- // Keep validating the journal's entire certificate sequence: its provenance is
- // independent of the in-memory canonical-chain proof.
- for(Int height=1;height<=tip_.header.number;++height){
+ // The journal's provenance is independent of the canonical-chain proof. A
+ // journal never audited in this process (reopen, other signer, other store,
+ // rewind) is checked from height one. Otherwise only the heights committed
+ // since the last recovery are checked, after confirming the audited prefix
+ // still ends on the same canonical block.
+ Int start=1;
+ if(audited_journal_&&audited_journal_->journal==journal.instance_id()&&audited_journal_->signer==address(signer)&&Int(std::to_string(audited_journal_->height))<=tip_.header.number){
+  auto anchor=store_.block_by_number(Int(std::to_string(audited_journal_->height)));
+  if(anchor&&anchor->header.hash()==audited_journal_->block_hash&&position&&position->height>audited_journal_->height)start=Int(std::to_string(audited_journal_->height+1));
+ }
+ audited_journal_.reset();
+ for(Int height=start;height<=tip_.header.number;++height){
   auto block=store_.block_by_number(height);auto certificate=store_.certificate_at(height);
   if(!block||!certificate)throw std::runtime_error("missing certified recovery block");
   journal.advance_voting_height(signer,u64(height),certificate->round,block->header.hash(),certificate->votes,certificate->validators,certificate->next_validators,genesis_.chain_id,genesis_.block.header.hash());
@@ -356,12 +371,15 @@ void Blockchain::recover_voting_progress(ChainStore& journal,const std::string& 
  position=journal.voting_position(signer,genesis_.chain_id,genesis_.block.header.hash());
  if(position&&(position->height!=target||position->validator_set_hash!=voting_set_hash(members)))throw std::runtime_error("recovered voting position differs from canonical state");
  if(!position&&target!=1)throw std::runtime_error("missing recovered voting position");
+ if(tip_.header.number>0)audited_journal_=JournalAudit{journal.instance_id(),address(signer),u64(tip_.header.number),tip_.header.hash()};
 }
 std::optional<FinalityVote> Blockchain::resume_consensus_vote(ChainStore& journal,const Bytes& key,const Int& now)const{
  std::lock_guard guard(mutex_);auto signer=public_address(public_key(key));auto members=voting_set(pos_);auto genesis_hash=genesis_.block.header.hash();
  if(std::none_of(members.begin(),members.end(),[&](const auto& member){return address(member.first)==address(signer);}))throw std::invalid_argument("resuming signer not in parent validator set");
  auto saved=journal.latest_consensus_vote(signer,genesis_.chain_id,genesis_hash);if(!saved)return std::nullopt;
  auto height=u64(Int(tip_.header.number+1));if(saved->height<height)return std::nullopt;
+ // Re-signing a reserved vote is still a signature: the restore fence applies.
+ if(auto fence=journal.signing_fence();fence&&saved->height<=*fence)throw std::runtime_error("vote signing fenced after restore at height "+std::to_string(*fence));
  auto active=journal.voting_lock(signer,genesis_.chain_id,genesis_hash);auto set_hash=voting_set_hash(members);
  if(saved->height!=height||saved->validator_set_hash!=set_hash||!active||active->height!=height||active->validator_set_hash!=set_hash)throw std::runtime_error("reserved vote differs from canonical parent");
  if(saved->block_hash){

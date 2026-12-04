@@ -7,7 +7,14 @@
     "bootstrapValidator": "0x9cf900AB21c78b73B4bc2b699b38540237b99B05",
     "evmFork": "Shanghai",
     "bftVersion": 1,
-    "stakingContract": "0x33d07a295784af1048321fa509eb16e4bb0a1b7f"
+    "stakingContract": "0x33d07a295784af1048321fa509eb16e4bb0a1b7f",
+    "stakingQueryRules": {
+      "version": 3,
+      "perCallGas": 5000000,
+      "syncGas": 50000000,
+      "pageSize": 100,
+      "maxValidators": 1000
+    }
   },
   "difficulty": "0x1",
   "gasLimit": "0x1c9c380",
