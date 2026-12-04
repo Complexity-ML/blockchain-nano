@@ -1,0 +1,23 @@
+# Bug-finding checks for Nano's own C++. Style is handled by clang-format.
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-narrowing-conversions,
+  -bugprone-branch-clone,
+  -bugprone-exception-escape,
+  cert-err33-c,
+  cert-err58-cpp,
+  cert-dcl58-cpp,
+  clang-analyzer-*,
+  -clang-analyzer-optin.performance.Padding,
+  concurrency-*,
+  misc-redundant-expression,
+  misc-unconventional-assign-operator,
+  performance-*,
+  -performance-enum-size,
+  -performance-avoid-endl
+HeaderFilterRegex: '^.*/(src|include|network)/.*'
+ExcludeHeaderFilterRegex: '.*/third_party/.*'
+WarningsAsErrors: ''
+FormatStyle: file

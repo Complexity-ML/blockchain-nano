@@ -14,7 +14,7 @@ namespace nano {
 // Invalid schema/pins/rejected transitions throw invalid_argument; I/O errors,
 // allocation/resource failures and caller cancellation propagate. No signer,
 // journal, DB, clock, mutation, validator-count constant or Boolean trust input.
-CapellaSignedBootstrapArchive load_capella_signed_bootstrap_proof(
- Genesis,CapellaForkBlockRules,CapellaStoreSnapshotLimits,Json descriptor,
- const std::function<void()>& checkpoint={});
-}
+CapellaSignedBootstrapArchive load_capella_signed_bootstrap_proof(Genesis, CapellaForkBlockRules,
+                                                                  CapellaStoreSnapshotLimits, Json descriptor,
+                                                                  const std::function<void()>& checkpoint = {});
+} // namespace nano
