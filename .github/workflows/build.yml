@@ -1,0 +1,67 @@
+name: Build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  node:
+    name: make (nano)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang cmake libssl-dev libicu-dev \
+            libboost-dev librocksdb-dev libgmp-dev
+
+      - name: Build
+        # The Makefile defaults to Homebrew paths; system packages live in standard locations here.
+        run: make -j"$(nproc)" CXX=clang++ PREFIX=/usr/local ICU_PREFIX=/usr/local
+
+      - name: Smoke test
+        run: |
+          build/nano --help > /dev/null
+          for network in mainnet testnet; do
+            build/nano init "genesis/${network}.json" "$RUNNER_TEMP/${network}-db"
+          done
+
+  image:
+    name: docker build (nano + nano-p2p)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build runtime image
+        # Builds libp2p and nano-p2p; the image build itself checks shared libraries and runs `nano --help`.
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: blockchain-nano:ci
+          build-args: JOBS=4
+          cache-from: type=gha,scope=nano-image
+          cache-to: type=gha,scope=nano-image,mode=max
+
+      - name: Smoke test image
+        run: |
+          docker run --rm blockchain-nano:ci --help > /dev/null
+          docker run --rm --entrypoint test blockchain-nano:ci -x /usr/local/bin/nano-p2p
+          docker run --rm blockchain-nano:ci init /usr/local/share/nano/genesis/mainnet.json /tmp/db
