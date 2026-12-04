@@ -245,7 +245,9 @@ Receipt ExecutionEngine::apply_transaction(State& state, const SignedTransaction
     receipt.block_hash = block.hash();
     receipt.sender = sender;
     receipt.to = tx.to;
-    if (!tx.to && result.success)
+    // Like Geth, a creation reports its CREATE address even when it failed.
+    // RPC-only metadata: contractAddress is not part of the receipt encoding.
+    if (!tx.to)
       receipt.contract_address = destination;
     receipt.logs = std::move(result.logs);
     if (checkpoint_)
