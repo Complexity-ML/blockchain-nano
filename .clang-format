@@ -1,0 +1,25 @@
+# Formatting for Nano's own C++ (src/, include/, network/). third_party/ is excluded.
+BasedOnStyle: LLVM
+Standard: c++20
+ColumnLimit: 120
+IndentWidth: 2
+ContinuationIndentWidth: 4
+AccessModifierOffset: -1
+PointerAlignment: Left
+DerivePointerAlignment: false
+# One statement per line: no short functions, ifs, loops or blocks on a single line.
+AllowShortFunctionsOnASingleLine: Empty
+AllowShortLambdasOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+AllowShortCaseLabelsOnASingleLine: false
+AllowShortEnumsOnASingleLine: false
+BreakBeforeBraces: Attach
+# Include order can matter in this tree; keep it as written.
+BreakStringLiterals: false
+ReflowComments: false
+SortIncludes: Never
+IncludeBlocks: Preserve
+FixNamespaceComments: true
+NamespaceIndentation: None
