@@ -1381,7 +1381,7 @@ Json Rpc::dispatch(const std::string& method, const Json& p, const Estimate& est
     }
   }
   if (method == "nano_beginBlockImport" || method == "nano_appendBlockImport" || method == "nano_finishBlockImport" ||
-      method == "nano_abortBlockImport") {
+      method == "nano_abortBlockImport" || method == "nano_appendKnownBlockImport") {
     arity(p, method == "nano_appendBlockImport" ? 4 : 2, method == "nano_appendBlockImport" ? 4 : 2);
     if (!token_matches(network_token_, p[0]))
       throw RpcError(-32001, "Unauthorized block import");
@@ -1402,6 +1402,17 @@ Json Rpc::dispatch(const std::string& method, const Json& p, const Estimate& est
         return block_imports_.abort(id, now);
       if (method == "nano_appendBlockImport")
         return block_imports_.append(id, u64(quantity(p[2])), p[3], now);
+      if (method == "nano_appendKnownBlockImport")
+        // Local txpool copies only spare the transfer; finish still re-executes the block.
+        return block_imports_.append_known(
+            id,
+            [this](const std::string& hash) -> std::optional<Bytes> {
+              auto tx = chain_.pending_transaction(unhex(hash));
+              if (!tx)
+                return std::nullopt;
+              return tx->raw();
+            },
+            now);
       auto block = block_imports_.finish(id, now);
       // The transfer has no authority of its own. Reuse all ordinary execution,
       // producer, root and certificate checks before committing the completed block.

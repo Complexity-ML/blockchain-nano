@@ -1,6 +1,7 @@
 #pragma once
 #include "types.hpp"
 #include <chrono>
+#include <functional>
 namespace nano {
 class BlockImportLimit : public std::runtime_error {
  public:
@@ -40,6 +41,10 @@ class BlockImports {
   Json begin(const Json& manifest, Clock::time_point now);
   Json begin_proposal(const Json& envelope, Clock::time_point now);
   Json append(const std::string& id, size_t index, const Json& fragment, Clock::time_point now);
+  // Completes leading transactions whose signed bytes the core already holds (txpool),
+  // from the current position until the first unknown one. Bytes are rehashed here.
+  using Lookup = std::function<std::optional<Bytes>(const std::string& hash)>;
+  Json append_known(const std::string& id, const Lookup& lookup, Clock::time_point now);
   Json finish(const std::string& id, Clock::time_point now);
   Json finish_proposal(const std::string& id, Clock::time_point now);
   bool abort(const std::string& id, Clock::time_point now);

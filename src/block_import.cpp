@@ -130,6 +130,26 @@ Json BlockImports::append(const std::string& id, size_t index, const Json& fragm
   }
   return progress(id, value);
 }
+Json BlockImports::append_known(const std::string& id, const Lookup& lookup, Clock::time_point now) {
+  expire(now);
+  auto it = assemblies_.find(id);
+  require(it != assemblies_.end(), "unknown or expired block import");
+  auto& value = it->second;
+  const auto& hashes = value.block.at("transactions");
+  // Never mix a local copy into a transaction whose fragments are already arriving.
+  while (value.current.empty() && value.completed.size() < hashes.size()) {
+    const auto& hash = hashes.at(value.completed.size()).get_ref<const std::string&>();
+    auto raw = lookup(hash);
+    if (!raw || raw->empty() || raw->size() > 8 * 1024 * 1024 || hex(keccak(*raw)) != hash)
+      break;
+    if (raw->size() > limits_.bytes - used_)
+      throw BlockImportLimit("Block import byte capacity exceeded");
+    value.charged += raw->size();
+    used_ += raw->size();
+    value.completed.push_back(std::move(*raw));
+  }
+  return progress(id, value);
+}
 Json BlockImports::finish(const std::string& id, Clock::time_point now) {
   return finish_impl(id, now, false);
 }
