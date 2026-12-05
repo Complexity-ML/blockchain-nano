@@ -823,15 +823,26 @@ class Network {
       std::make_shared<BlockDownload>(
           io_, core_, report_token_, height + 1,
           [this, info](Json request, Reply reply) { exchange(info, blockparts, std::move(request), std::move(reply)); },
-          [this, id](bool ok, Json result) {
+          [this, id, height](bool ok, Json result) {
             download_busy_ = false;
             if (auto found = peers_.find(id); found != peers_.end()) {
               found->second.syncing = false;
-              found->second.fragment_retry = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+              // Back off only after a failed download. A successful import continues
+              // immediately: waiting for the next one-second status tick capped
+              // followers at well under one block per second (issue #26).
+              if (!ok)
+                found->second.fragment_retry = std::chrono::steady_clock::now() + std::chrono::seconds(1);
             }
             if (trace_network_) {
               result["event"] = ok ? "test-block-fragments-imported" : "test-block-fragments-failed";
               std::cout << result.dump() << std::endl;
+            }
+            if (ok) {
+              // The imported block is height + 1; the next status tick refreshes the
+              // authoritative value, but the next download must not repeat this one.
+              if (status_.at("best_block").get<uint64_t>() <= height)
+                status_["best_block"] = height + 1;
+              asio::post(io_, [this, id] { sync(id); });
             }
           })
           ->start();
