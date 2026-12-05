@@ -12,7 +12,7 @@ class BlockDownload : public std::enable_shared_from_this<BlockDownload> {
   std::string token_, session_, hash_;
   uint64_t height_;
   Json manifest_, envelope_;
-  size_t index_ = 0, fragments_ = 0;
+  size_t index_ = 0, fragments_ = 0, known_ = 0;
   Json offset_ = "0x0";
   asio::steady_timer pace_, deadline_;
   bool done_ = false, finish_reply_missing_ = false;
@@ -35,6 +35,7 @@ class BlockDownload : public std::enable_shared_from_this<BlockDownload> {
     cb(ok, Json{{"height", height_},
                 {"blockHash", hash_},
                 {"fragments", fragments_},
+                {"knownTransactions", known_},
                 {"finishReplyMissing", finish_reply_missing_},
                 {"proposal", !envelope_.is_null()}});
   }
@@ -79,6 +80,30 @@ class BlockDownload : public std::enable_shared_from_this<BlockDownload> {
                  });
       return;
     }
+    if (offset_ != "0x0") {
+      fetch();
+      return;
+    }
+    // Most proposal transactions were already gossiped into the local txpool. Let the
+    // core complete those from its own copies (rehashed, bounded) and only ask the peer
+    // for the rest: no peer request, so no pacing against its inbound bulk budget.
+    core_.call("nano_appendKnownBlockImport", Json::array({token_, session_}), [self = shared_from_this()](Json known) {
+      if (self->done_)
+        return;
+      auto count = known.is_object() ? known.value("transaction", Json()) : Json();
+      if (count.is_number_unsigned() && known.value("offset", Json()) == "0x0" && count.get<size_t>() > self->index_ &&
+          count.get<size_t>() <= self->manifest_.at("block").at("transactions").size()) {
+        self->known_ += count.get<size_t>() - self->index_;
+        self->index_ = count.get<size_t>();
+        asio::post(self->io_, [self] { self->next(); });
+        return;
+      }
+      self->fetch();
+    });
+  }
+  void fetch() {
+    if (done_)
+      return;
     auto tx = manifest_.at("block").at("transactions").at(index_);
     request_(Json{{"blockHash", hash_}, {"transactionHash", tx}, {"offset", offset_}}, [self = shared_from_this(),
                                                                                         tx](Json part) {
